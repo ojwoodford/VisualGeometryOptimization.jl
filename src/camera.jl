@@ -4,7 +4,9 @@ image2ideal(camera, x, W) = (x .- cameracenter(camera)) ./ focallength(camera), 
 
 struct SimpleCamera{T}
     f::ZeroToInfScalar{T}
-    SimpleCamera{T}(v::T) where T = new{T}(ZeroToInfScalar{T}(v))
+    function SimpleCamera{T}(v::T) where T
+        return new{T}(ZeroToInfScalar{T}(v))
+    end
     SimpleCamera{T}(f::ZeroToInfScalar{T}) where T = new{T}(f)
 end
 SimpleCamera(v::T) where T = SimpleCamera{T}(v::T)

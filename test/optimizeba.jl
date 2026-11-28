@@ -46,9 +46,12 @@ end
     # Generate some test data for a dense problem
     problem = create_bal_problem(3, 5, 1.0)
 
-    # The hand-written Jacobian for both variables matches ForwardDiff's, and is computed without allocating
+    # The hand-written Jacobian for both variables matches ForwardDiff's, and is computed without allocating.
+    # The variables are perturbed so that the residual is not zero, which a relative comparison could not check.
     res = first(problem.costs[VisualGeometryOptimization.BALResidual{Float64}])
     im, point = getvars(res, problem.variables)
+    im = update(im, vcat(randn(SVector{6, Float64}) * 0.01, zeros(SVector{3, Float64})))
+    point = update(point, randn(SVector{3, Float64}) * 0.1)
     r, jac = computeresjac(static(3), res, im, point)
     @test r ≈ computeresidual(res, im, point)
     @test jac ≈ ForwardDiff.jacobian(δ -> computeresidual(res, update(im, δ[SVector(1, 2, 3, 4, 5, 6, 7, 8, 9)]), update(point, δ[SVector(10, 11, 12)])), zeros(12))
