@@ -4,8 +4,6 @@
 #   3. Optimizes the bundle adjustment problem and prints the optimization summary, as well as the start and end AUC.
 #         AUC = area under curve, specifically the area under the error-recall curve, thresholded at 2 pixel error.
 
-using NLLSsolver, VisualGeometryDatasets, StaticArrays, Static, LinearAlgebra
-
 # Description of BAL image, and function to transform a landmark from world coordinates to pixel coordinates
 struct BALImage{T}
     pose::EffPose3D{T}   # Extrinsic parameters (rotation & translation)

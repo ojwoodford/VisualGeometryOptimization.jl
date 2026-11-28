@@ -1,4 +1,3 @@
-using ForwardDiff
 value(x) = ForwardDiff.value(x)
 
 # Overloads of some specific functions

@@ -1,5 +1,3 @@
-import NLLSsolver: NLLSProblem
-
 # Compute the Area Under Curve for errors, truncated at a given threshold
 function computeauc(errors::Vector, threshold)
     # Add the origin and scale the errors by the threshold

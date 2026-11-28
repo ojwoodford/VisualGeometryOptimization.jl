@@ -10,6 +10,10 @@ export optimizeBAproblem, optimizeBALproblem, loadBALproblem, makeBALproblem
 export optimizeEssentialMatrixproblem, loadEssentialMatrixproblem, makeEssentialMatrixproblem
 export computeauc # Error metric computation
 
+using ForwardDiff
+using NLLSsolver, VisualGeometryDatasets, StaticArrays, Static, LinearAlgebra
+import NLLSsolver: NLLSProblem
+
 include("utils.jl")
 include("autodiff.jl")
 include("camera.jl")	

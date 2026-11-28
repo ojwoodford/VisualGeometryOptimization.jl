@@ -1,5 +1,3 @@
-using NLLSsolver, StaticArrays, LinearAlgebra, Static
-
 image2pixel(halfimsz, x) = x .* halfimsz[1] .+ halfimsz
 pixel2image(halfimsz, x) = (x .- halfimsz) ./ halfimsz[1]
 pixel2image(halfimsz, x, W) = ((x .- halfimsz) ./ halfimsz[1], W .* halfimsz[1])

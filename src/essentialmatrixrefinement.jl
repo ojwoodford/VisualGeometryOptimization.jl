@@ -4,8 +4,6 @@
 #   3. Optimizes the Essential matrix refinement problem and prints the optimization summary, as well as the start and end AUC.
 #         AUC = area under curve, specifically the area under the error-recall curve, thresholded at 2 pixel error.
 
-using NLLSsolver, VisualGeometryDatasets, StaticArrays, Static, LinearAlgebra
-
 # Description of Pairwise Pose: the relative pose between two images, with unit vector translation
 struct PairwisePose{T}
     poseAtoB::UnitPose3D{T}  # Extrinsic parameters (rotation & unit translation)
