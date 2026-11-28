@@ -1,6 +1,6 @@
 # This example:
 #   1. Defines the variable and residual blocks for refinement of an Essential matrix, give point correspondences in a pair of images
-#   2. Loads a RANSAC 2020 Essential matrix problem and constructs an NLLSsolver problem from this
+#   2. Loads a RANSAC 2020 Essential matrix problem and constructs a model from this
 #   3. Optimizes the Essential matrix refinement problem and prints the optimization summary, as well as the start and end AUC.
 #         AUC = area under curve, specifically the area under the error-recall curve, thresholded at 2 pixel error.
 
@@ -40,7 +40,7 @@ end
 # Define the type of the problem
 EssentialMatrixProblem = Model{PairwisePose{Float64}, EpipolarResidualPair}
 
-# Function to create a NLLSsolver problem from a RANSAC 2020 Essential matrix dataset
+# Function to create a model from a RANSAC 2020 Essential matrix dataset
 function makeEssentialMatrixproblem(data)::EssentialMatrixProblem
     # Create the problem
     problem = EssentialMatrixProblem()
