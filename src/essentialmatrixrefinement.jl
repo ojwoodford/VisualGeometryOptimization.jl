@@ -12,21 +12,21 @@ struct PairwisePose{T}
 end
 # Construct from the relative rotation R & translation t (X_B = R * X_A + t), and the calibration matrices of each image
 PairwisePose(R::AbstractMatrix, t::AbstractVector, fA::Real, fB::Real) = PairwisePose(UnitPose3D(Rotation3DR(SMatrix{3, 3, Float64, 9}(R)), UnitVec3D(SVector{3, Float64}(t))), SimpleCamera(Float64(fA)), SimpleCamera(Float64(fB)))
-NLLSsolver.nvars(::PairwisePose) = static(5) # 5 DoF in total (3 rotation, 2 translation)
-NLLSsolver.update(var::PairwisePose, updatevec, start=1) = PairwisePose(update(var.poseAtoB, updatevec, start), var.sensorA, var.sensorB)
+nvars(::PairwisePose) = static(5) # 5 DoF in total (3 rotation, 2 translation)
+update(var::PairwisePose, updatevec, start=1) = PairwisePose(update(var.poseAtoB, updatevec, start), var.sensorA, var.sensorB)
 
 # Residual that defines the point to epipolar-line error of a correspondence pair
 struct EpipolarResidualPair <: AbstractResidual
     xA::SVector{2, Float64} # Point in image A, in metric coordinates
     xB::SVector{2, Float64} # Corresponding point in image B, in metric coordinates
 end
-NLLSsolver.ndeps(::EpipolarResidualPair) = static(1) # Residual depends on 1 variable
-NLLSsolver.nres(::EpipolarResidualPair) = static(2) # Residual vector has length 2 
-NLLSsolver.varindices(::EpipolarResidualPair) = 1
-NLLSsolver.getvars(::EpipolarResidualPair, vars::AbstractVector) = (vars[@inbounds(1)]::PairwisePose{Float64},)
+ndeps(::EpipolarResidualPair) = static(1) # Residual depends on 1 variable
+nres(::EpipolarResidualPair) = static(2) # Residual vector has length 2 
+varindices(::EpipolarResidualPair) = 1
+getvars(::EpipolarResidualPair, vars::AbstractVector) = (vars[@inbounds(1)]::PairwisePose{Float64},)
 Base.eltype(::EpipolarResidualPair) = Float64
 
-function NLLSsolver.computeresidual(res::EpipolarResidualPair, pose::PairwisePose)
+function computeresidual(res::EpipolarResidualPair, pose::PairwisePose)
     # The error is the point to epipolar-line distance in each image, in pixels. There is one error per image
     R = pose.poseAtoB.rot.m
     t = getvec(pose.poseAtoB.trans)
@@ -38,7 +38,7 @@ function NLLSsolver.computeresidual(res::EpipolarResidualPair, pose::PairwisePos
 end
 
 # Define the type of the problem
-EssentialMatrixProblem = NLLSProblem{PairwisePose{Float64}, EpipolarResidualPair}
+EssentialMatrixProblem = Model{PairwisePose{Float64}, EpipolarResidualPair}
 
 # Function to create a NLLSsolver problem from a RANSAC 2020 Essential matrix dataset
 function makeEssentialMatrixproblem(data)::EssentialMatrixProblem
@@ -78,12 +78,14 @@ end
 
 # Function to optimize a BAL problem
 optimizeEssentialMatrixproblem(name::String, pair::Int; kwargs...) = optimizeEssentialMatrixproblem(loadEssentialMatrixproblem(name, pair); kwargs...)
-function optimizeEssentialMatrixproblem(problem::NLLSProblem; aucthresh=2.0, kwargs...)
+# The keywords in `options` go only to the `OptimizationOptions` constructor, whose keywords are spelled out, so a misspelt
+# or stale one is an error there
+function optimizeEssentialMatrixproblem(problem::Model; aucthresh=2.0, options...)
     # Compute the starting AUC
     startauc = computeauc(problem, aucthresh, EpipolarResidualPair)
     println("   Start AUC: ", startauc)
     # Optimize the cost
-    result = optimize!(problem, NLLSOptions(; reldcost=1.0e-6, kwargs...), nothing, printoutcallback)
+    result = optimize!(problem, OptimizationOptions(; reldcost=1.0e-6, options...); callback=printoutcallback)
     # Compute the final AUC
     endauc = computeauc(problem, aucthresh, EpipolarResidualPair)
     println("   Final AUC: ", endauc)

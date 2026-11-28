@@ -12,22 +12,22 @@ struct BALImage{T}
 end
 BALImage(rx::T, ry::T, rz::T, tx::T, ty::T, tz::T, f::T, k1::T, k2::T) where T<:Real = BALImage{T}(EffPose3D(Pose3D(rx, ry, rz, tx, ty, tz)), SimpleCamera(f), BarrelDistortion(k1, k2))
 BALImage(v) = BALImage(v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9])
-NLLSsolver.nvars(::BALImage) = static(9) # 9 DoF in total for the image (6 extrinsic, 3 intrinsic)
-NLLSsolver.update(var::BALImage, updatevec, start=1) = BALImage(update(var.pose, updatevec, start), update(var.sensor, updatevec, start+6), update(var.lens, updatevec, start+7))
+nvars(::BALImage) = static(9) # 9 DoF in total for the image (6 extrinsic, 3 intrinsic)
+update(var::BALImage, updatevec, start=1) = BALImage(update(var.pose, updatevec, start), update(var.sensor, updatevec, start+6), update(var.lens, updatevec, start+7))
 
 # Residual that defines the reprojection error of a BAL measurement
 BALResidual{T} = SimpleError2{2, T, BALImage{T}, Point3D{T}}
 BALResidual(m, v) = BALResidual{eltype(m)}(SVector(m[1], m[2]), SVector(Int(v[1]), Int(v[2])))
-NLLSsolver.generatemeasurement(im::BALImage, X::Point3D) = ideal2image(im.sensor, ideal2distorted(im.lens, -project(im.pose * X)))
+generatemeasurement(im::BALImage, X::Point3D) = ideal2image(im.sensor, ideal2distorted(im.lens, -project(im.pose * X)))
 
-function NLLSsolver.computeresjac(::StaticInt{3}, residual::BALResidual, im, point)
+function computeresjac(::StaticInt{3}, residual::BALResidual, im, point)
     # Exploit the parameterization to make the jacobian computation more efficient
     res, jac = computeresjac(static(1), residual, im, point)
-    return res, hcat(jac, @inbounds(-view(jac, :, NLLSsolver.SR(4, 6))))
+    return res, hcat(jac, -jac[:, SVector(4, 5, 6)])
 end
 
 # Define the type of the problem
-BALProblem = NLLSProblem{Union{BALImage{Float64}, Point3D{Float64}}, BALResidual{Float64}}
+BALProblem = Model{Union{BALImage{Float64}, Point3D{Float64}}, BALResidual{Float64}}
 
 # Function to create a NLLSsolver problem from a BAL dataset
 function makeBALproblem(data)::BALProblem
@@ -66,15 +66,14 @@ end
 
 # Function to optimize a BAL problem
 optimizeBALproblem(name::String; kwargs...) = optimizeBAproblem(loadBALproblem(name); kwargs...)
-function optimizeBAproblem(problem::NLLSProblem; barobustifier=nothing, unfixed=nothing, projrestype=first(keys(problem.costs.data)), aucthresh=2.0, kwargs...)
-    if !isnothing(barobustifier)
-        Base.depwarn("optimizeBAproblem's keyword argument barobustifier is no longer supported, and is ignored.", :optimizeBAproblem)
-    end
+# The keywords in `options` go only to the `OptimizationOptions` constructor, whose keywords are spelled out, so a misspelt
+# or stale one is an error there
+function optimizeBAproblem(problem::Model; unfixed=nothing, projrestype=first(keys(problem.costs)), aucthresh=2.0, options...)
     # Compute the starting AUC
     startauc = computeauc(problem, aucthresh, projrestype)
     println("   Start AUC: ", startauc)
     # Optimize the cost
-    result = optimize!(problem, NLLSOptions(; reldcost=1.0e-6, kwargs...), unfixed, printoutcallback)
+    result = optimize!(problem, OptimizationOptions(; reldcost=1.0e-6, options...); unfixed, callback=printoutcallback)
     # Compute the final AUC
     endauc = computeauc(problem, aucthresh, projrestype)
     println("   Final AUC: ", endauc)
