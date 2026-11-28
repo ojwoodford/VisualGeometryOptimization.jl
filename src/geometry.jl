@@ -1,5 +1,3 @@
-using StaticArrays, LinearAlgebra, NLLSsolver
-
 rodrigues(v) = rodrigues(v[1], v[2], v[3])
 function rodrigues(x::T, y::T, z::T) where T<:Number
     theta2 = x * x + y * y + z * z
@@ -77,8 +75,8 @@ end
 Point3D(x::T, y::T, z::T) where T = Point3D{T}(SVector{3, T}(x, y, z))
 Point3D() = Point3D{Float64}()
 Point3D{T}() where T = Point3D{T}(SVector{3, T}(0, 0, 0))
-NLLSsolver.nvars(::Point3D) = static(3)
-NLLSsolver.update(var::Point3D, updatevec, start=1) = Point3D(var.v + view(updatevec, NLLSsolver.SR(0, 2) .+ start))
+nvars(::Point3D) = static(3)
+update(var::Point3D, updatevec, start=1) = Point3D(var.v + SVector(updatevec[start], updatevec[start+1], updatevec[start+2]))
 @inline getvec(x::Point3D) = x.v
 @inline getind(x::Point3D, ind) = x.v[ind]
 
@@ -88,16 +86,16 @@ struct Rotation3DR{T<:Real} <: AbstractRotation3D
 end
 Rotation3DR(x, y, z) = Rotation3DR(rodrigues(x, y, z))
 Rotation3DR() = Rotation3DR(SMatrix{3, 3, Float64}(1., 0., 0., 0., 1., 0., 0., 0., 1.))
-NLLSsolver.nvars(::Rotation3DR) = static(3)
-NLLSsolver.update(var::Rotation3DR, updatevec, start=1) = Rotation3DR(var.m * rodrigues(updatevec[start], updatevec[start+1], updatevec[start+2]))
+nvars(::Rotation3DR) = static(3)
+update(var::Rotation3DR, updatevec, start=1) = Rotation3DR(var.m * rodrigues(updatevec[start], updatevec[start+1], updatevec[start+2]))
 
 struct Rotation3DL{T<:Real} <: AbstractRotation3D
     m::SMatrix{3, 3, T, 9}
 end
 Rotation3DL(x, y, z) = Rotation3DL(rodrigues(x, y, z))
 Rotation3DL() = Rotation3DL(SMatrix{3, 3, Float64}(1., 0., 0., 0., 1., 0., 0., 0., 1.))
-NLLSsolver.nvars(::Rotation3DL) = static(3)
-NLLSsolver.update(var::Rotation3DL, updatevec, start=1) = Rotation3DL(rodrigues(updatevec[start], updatevec[start+1], updatevec[start+2]) * var.m)
+nvars(::Rotation3DL) = static(3)
+update(var::Rotation3DL, updatevec, start=1) = Rotation3DL(rodrigues(updatevec[start], updatevec[start+1], updatevec[start+2]) * var.m)
 
 struct UnitVec3D{T<:Real} <: AbstractPoint3D
     v::Rotation3DR{T}
@@ -112,8 +110,8 @@ function UnitVec3D(x::SVector{3, T}) where T
     return UnitVec3D{T}(Rotation3DR(hcat(normalize(x), normalize(y), normalize(z))))
 end
 UnitVec3D(x::T, y::T, z::T) where T = UnitVec3D(SVector{3, T}(x, y, z))
-NLLSsolver.nvars(::UnitVec3D) = static(2)
-NLLSsolver.update(var::UnitVec3D, updatevec, start=1) = UnitVec3D(update(var.v, SVector(0, updatevec[start], updatevec[start+1])))
+nvars(::UnitVec3D) = static(2)
+update(var::UnitVec3D, updatevec, start=1) = UnitVec3D(update(var.v, SVector(0, updatevec[start], updatevec[start+1])))
 getvec(x::UnitVec3D) = @inbounds(view(x.v.m, :, 1))
 getind(x::UnitVec3D, ind) = x.v.m[ind,1]
 
@@ -125,8 +123,8 @@ struct Pose3D{T<:Real} <: AbstractPose3D
 end
 Pose3D(rx, ry, rz, tx, ty, tz) = Pose3D(Rotation3DR(rx, ry, rz), Point3D(tx, ty, tz))
 Pose3D() = Pose3D(Rotation3DR(), Point3D())
-NLLSsolver.nvars(::Pose3D) = static(6)
-NLLSsolver.update(var::Pose3D, updatevec, start=1) = Pose3D(update(var.rot, updatevec, start), update(var.trans, updatevec, start+3))
+nvars(::Pose3D) = static(6)
+update(var::Pose3D, updatevec, start=1) = Pose3D(update(var.rot, updatevec, start), update(var.trans, updatevec, start+3))
 
 struct UnitPose3D{T<:Real} <: AbstractPose3D
     rot::Rotation3DR{T}
@@ -134,8 +132,8 @@ struct UnitPose3D{T<:Real} <: AbstractPose3D
 end
 UnitPose3D() = Pose3D(Rotation3DR(), UnitVec3D())
 UnitPose3D(rx::T, ry::T, rz::T, tx::T, ty::T, tz::T) where T = Pose3D(Rotation3DR(rx, ry, rz), UnitVec3D(tx, ty, tz))
-NLLSsolver.nvars(::UnitPose3D) = static(5)
-NLLSsolver.update(var::UnitPose3D, updatevec, start=1) = UnitPose3D(update(var.rot, updatevec, start), update(var.trans, updatevec, start+3))
+nvars(::UnitPose3D) = static(5)
+update(var::UnitPose3D, updatevec, start=1) = UnitPose3D(update(var.rot, updatevec, start), update(var.trans, updatevec, start+3))
 
 struct EffPose3D{T<:Real} <: AbstractPose3D
     rot::Rotation3DL{T}
@@ -143,8 +141,8 @@ struct EffPose3D{T<:Real} <: AbstractPose3D
 end
 EffPose3D(rx, ry, rz, cx, cy, cz) = EffPose3D(Rotation3DL(rx, ry, rz), Point3D(cx, cy, cz))
 EffPose3D() = EffPose3D(Rotation3DL(), Point3D())
-NLLSsolver.nvars(::EffPose3D) = static(6)
-NLLSsolver.update(var::EffPose3D, updatevec, start=1) = EffPose3D(update(var.rot, updatevec, start), update(var.camcenter, updatevec, start+3))
+nvars(::EffPose3D) = static(6)
+update(var::EffPose3D, updatevec, start=1) = EffPose3D(update(var.rot, updatevec, start), update(var.camcenter, updatevec, start+3))
 inverse(var::EffPose3D) = Pose3D(Rotation3DR(var.rot.m'), var.camcenter)
 transform(pose::EffPose3D, point::AbstractPoint3D) = Point3D(pose.rot.m * (getvec(point) - pose.camcenter.v))
 

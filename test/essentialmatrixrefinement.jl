@@ -1,4 +1,4 @@
-using VisualGeometryOptimization, VisualGeometryDatasets, NLLSsolver, Test, StaticArrays, LinearAlgebra, Static
+using VisualGeometryOptimization, VisualGeometryDatasets, NLLSModel, SecondOrderOptimization, OptimizationVariableInterface, Test, StaticArrays, LinearAlgebra, Static
 import VisualGeometryOptimization: PairwisePose, EpipolarResidualPair, EssentialMatrixProblem, getvec
 
 # Calibration matrix with a single focal length and a principal point
@@ -54,7 +54,7 @@ end
     problem = makeEssentialMatrixproblem(data)
     @test isa(problem, EssentialMatrixProblem)
     @test length(problem.variables) == 1
-    residuals = problem.costs.data[EpipolarResidualPair]
+    residuals = problem.costs[EpipolarResidualPair]
     @test length(residuals) == 50
     # Points are stored in metric coordinates
     @test residuals[1].xA ≈ project(KA \ push(data.x1[1], 1))
@@ -77,7 +77,7 @@ end
     data = create_twoview_pair(50, R, t, KA, KB; noise=2.0)
     problem = makeEssentialMatrixproblem(data)
     F = inv(KB)' * skew(normalize(t)) * R * inv(KA)
-    for (r, xA, xB) in zip(problem.costs.data[EpipolarResidualPair], data.x1, data.x2)
+    for (r, xA, xB) in zip(problem.costs[EpipolarResidualPair], data.x1, data.x2)
         err = computeresidual(r, pose)
         @test abs(err[1]) ≈ linedistance(F * push(xA, 1), xB)
         @test abs(err[2]) ≈ linedistance(F' * push(xB, 1), xA)
@@ -93,7 +93,7 @@ end
     problem = makeEssentialMatrixproblem(create_twoview_pair(100, R, t, KA, KB))
     problem.variables[1] = update(problem.variables[1], SVector(0.02, -0.03, 0.01, 0.05, -0.05))
     @test all(>(1.e-3), poseerrors(problem.variables[1], R, t))
-    result = optimize!(problem, NLLSOptions(; maxiters=100))
+    result = optimize!(problem, OptimizationOptions(; maxiters=100))
     @test result.bestcost < 1.e-10
     @test all(<(1.e-6), poseerrors(problem.variables[1], R, t))
 

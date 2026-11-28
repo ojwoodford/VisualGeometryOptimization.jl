@@ -1,5 +1,3 @@
-using NLLSsolver, StaticArrays, LinearAlgebra, Static
-
 image2pixel(halfimsz, x) = x .* halfimsz[1] .+ halfimsz
 pixel2image(halfimsz, x) = (x .- halfimsz) ./ halfimsz[1]
 pixel2image(halfimsz, x, W) = ((x .- halfimsz) ./ halfimsz[1], W .* halfimsz[1])
@@ -12,22 +10,24 @@ struct SimpleCamera{T}
     function SimpleCamera{T}(v::T) where T
         return new{T}(ZeroToInfScalar{T}(v))
     end
+    SimpleCamera{T}(f::ZeroToInfScalar{T}) where T = new{T}(f)
 end
 SimpleCamera(v::T) where T = SimpleCamera{T}(v::T)
-NLLSsolver.nvars(::SimpleCamera) = static(1)
-NLLSsolver.update(var::SimpleCamera, updatevec, start=1) = SimpleCamera(update(var.f, updatevec, start).val)
+SimpleCamera(f::ZeroToInfScalar{T}) where T = SimpleCamera{T}(f)
+nvars(::SimpleCamera) = static(1)
+update(var::SimpleCamera, updatevec, start=1) = SimpleCamera(update(var.f, updatevec, start))
 @inline cameracenter(::SimpleCamera) = 0
 @inline focallength(camera::SimpleCamera) = camera.f.val
 
 struct NoDistortionCamera{T}
     fx::ZeroToInfScalar{T}
     fy::ZeroToInfScalar{T}
-    c::EuclideanVector{2, T}
+    c::SVector{2, T}
 end
-NoDistortionCamera(fx::T, fy::T, cx::T, cy::T) where T = NoDistortionCamera(ZeroToInfScalar(fx), ZeroToInfScalar(fy), EuclideanVector(cx, cy))
+NoDistortionCamera(fx::T, fy::T, cx::T, cy::T) where T = NoDistortionCamera(ZeroToInfScalar(fx), ZeroToInfScalar(fy), SVector(cx, cy))
 NoDistortionCamera(f, c) = NoDistortionCamera(f[1], f[2], c[1], c[2])
-NLLSsolver.nvars(::NoDistortionCamera) = static(4)
-NLLSsolver.update(var::NoDistortionCamera, updatevec, start=1) = NoDistortionCamera(update(var.fx, updatevec, start), update(var.fy, updatevec, start+1), update(var.c, updatevec, start+2))
+nvars(::NoDistortionCamera) = static(4)
+update(var::NoDistortionCamera, updatevec, start=1) = NoDistortionCamera(update(var.fx, updatevec, start), update(var.fy, updatevec, start+1), update(var.c, updatevec, start+2))
 @inline cameracenter(camera::NoDistortionCamera) = camera.c
 @inline focallength(camera::NoDistortionCamera{T}) where T = SVector{2, T}(camera.fx.val, camera.fy.val)
 
@@ -36,8 +36,8 @@ struct EULensDistortion{T}
     beta::ZeroToInfScalar{T}
 end
 EULensDistortion(alpha::T, beta::T) where T = EULensDistortion{T}(ZeroToOneScalar{T}(alpha), ZeroToInfScalar{T}(beta))
-NLLSsolver.nvars(::EULensDistortion) = static(2)
-NLLSsolver.update(var::EULensDistortion, updatevec, start=1) = EULensDistortion(update(var.alpha, updatevec, start), update(var.beta, updatevec, start+1))
+nvars(::EULensDistortion) = static(2)
+update(var::EULensDistortion, updatevec, start=1) = EULensDistortion(update(var.alpha, updatevec, start), update(var.beta, updatevec, start+1))
 Base.eltype(::EULensDistortion{T}) where T = T
 
 function ideal2distorted(lens::EULensDistortion, x)
@@ -68,8 +68,8 @@ struct ExtendedUnifiedCamera{T<:Number}
     lens::EULensDistortion{T}
 end
 ExtendedUnifiedCamera(f, c, a, b) = ExtendedUnifiedCamera(NoDistortionCamera(f[1], f[2], c[1], c[2]), EULensDistortion(a, b))
-NLLSsolver.nvars(::ExtendedUnifiedCamera) = static(6)
-NLLSsolver.update(var::ExtendedUnifiedCamera, updatevec, start=1) = ExtendedUnifiedCamera(update(var.sensor, updatevec, start), update(var.lens, updatevec, start+4))
+nvars(::ExtendedUnifiedCamera) = static(6)
+update(var::ExtendedUnifiedCamera, updatevec, start=1) = ExtendedUnifiedCamera(update(var.sensor, updatevec, start), update(var.lens, updatevec, start+4))
 ideal2image(camera::ExtendedUnifiedCamera, x) = ideal2image(camera.sensor, ideal2distorted(camera.lens, x))
 image2ideal(camera::ExtendedUnifiedCamera, x) = distorted2ideal(camera.lens, image2ideal(camera.sensor, x))
 
@@ -82,8 +82,8 @@ struct BarrelDistortion{T}
     k1::T
     k2::T
 end
-NLLSsolver.nvars(::BarrelDistortion) = static(2)
-NLLSsolver.update(var::BarrelDistortion, updatevec, start=1) = BarrelDistortion(var.k1 + updatevec[start], var.k2 + updatevec[start+1])
+nvars(::BarrelDistortion) = static(2)
+update(var::BarrelDistortion, updatevec, start=1) = BarrelDistortion(var.k1 + updatevec[start], var.k2 + updatevec[start+1])
 Base.eltype(::BarrelDistortion{T}) where T = T
 
 function ideal2distorted(lens::BarrelDistortion, x)
@@ -92,21 +92,21 @@ function ideal2distorted(lens::BarrelDistortion, x)
     return x * z
 end
 
-struct LensDistortResidual{T} <: NLLSsolver.AbstractResidual
+struct LensDistortResidual{T} <: AbstractResidual
     rlinear::T
     rdistort::T
 end
-NLLSsolver.ndeps(::LensDistortResidual) = static(1) # The residual depends on one variable
-NLLSsolver.nres(::LensDistortResidual) = 1 # The residual vector has length one
-NLLSsolver.varindices(::LensDistortResidual) = SVector(1)
-NLLSsolver.computeresidual(residual::LensDistortResidual, lens::EULensDistortion) = SVector(residual.rdistort - ideal2distorted(lens, residual.rlinear))
-NLLSsolver.getvars(::LensDistortResidual{T}, vars::Vector{LT}) where {T, LT} = (vars[1]::LT,)
+ndeps(::LensDistortResidual) = static(1) # The residual depends on one variable
+nres(::LensDistortResidual) = 1 # The residual vector has length one
+varindices(::LensDistortResidual) = SVector(1)
+computeresidual(residual::LensDistortResidual, lens::EULensDistortion) = SVector(residual.rdistort - ideal2distorted(lens, residual.rlinear))
+getvars(::LensDistortResidual{T}, vars::Vector{LT}) where {T, LT} = (vars[1]::LT,)
 Base.eltype(::LensDistortResidual{T}) where T = T
 
 function convertlens(tolens, fromlens, halfimsz)
     # Create an optimization problem to convert the lens distortion
     @assert eltype(tolens)<:AbstractFloat
-    problem = NLLSProblem(typeof(tolens), LensDistortResidual{eltype(tolens)})
+    problem = Model(typeof(tolens), LensDistortResidual{eltype(tolens)})
     addvariable!(problem, tolens)
     for x in LinRange(0., convert(Float64, halfimsz), 100)
         addcost!(problem, LensDistortResidual(x, ideal2distorted(fromlens, x)))

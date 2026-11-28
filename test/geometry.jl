@@ -1,6 +1,17 @@
-using VisualGeometryOptimization, NLLSsolver, LinearAlgebra, StaticArrays, Test
+using VisualGeometryOptimization, OptimizationVariableInterface, ForwardDiff, LinearAlgebra, StaticArrays, Static, Test
 
-checkduals(x, y) = NLLSsolver.extractvaldual(vec(x)) == NLLSsolver.extractvaldual(vec(y))
+# All the numbers in a variable, in field order, so variables can be compared elementwise
+flatten(x::Number) = [x]
+flatten(x::AbstractArray{<:Number}) = vec(collect(x))
+flatten(x) = reduce(vcat, (flatten(getfield(x, i)) for i in 1:fieldcount(typeof(x))))
+# The generators of so(3): skew(e_i)
+const GENERATORS = (SMatrix{3, 3, Float64, 9}(0, 0, 0, 0, 0, 1, 0, -1, 0),
+                    SMatrix{3, 3, Float64, 9}(0, 0, -1, 0, 0, 0, 1, 0, 0),
+                    SMatrix{3, 3, Float64, 9}(0, 1, 0, -1, 0, 0, 0, 0, 0))
+# Central finite difference of the rotation update, through the plain (Float64) rodrigues
+function fdjacobian(rot, h=1e-6)
+    return reduce(hcat, (vec(update(rot, h * e).m) - vec(update(rot, -h * e).m)) / (2h) for e in (SVector(1., 0., 0.), SVector(0., 1., 0.), SVector(0., 0., 1.)))
+end
 const getvec = VisualGeometryOptimization.getvec
 const inverse = VisualGeometryOptimization.inverse
 
@@ -37,14 +48,16 @@ const inverse = VisualGeometryOptimization.inverse
     @test getvec((rotl * rotr) * point) ≈ getvec(point)
     @test getvec((inverse(rotl) * inverse(rotr)) * point) ≈ getvec(point)
 
-    # Test rotation autodiff updates
-    updatevec = NLLSsolver.dualzeros(Float64, Val(4))
-    T = eltype(updatevec)
-    updatemat = SMatrix{3, 3, T, 9}(T(1), updatevec[3], -updatevec[2], -updatevec[3], T(1), updatevec[1], updatevec[2], -updatevec[1], T(1))
+    # Test rotation autodiff updates: differentiating at a zero update takes the RotMatLie path in autodiff.jl
     rotr = Rotation3DR(randn(), randn(), randn())
     rotl = Rotation3DL(randn(), randn(), randn())
-    @test checkduals(update(rotr, updatevec).m, rotr.m * updatemat)
-    @test checkduals(update(rotl, updatevec).m, updatemat * rotl.m)
+    jacr = ForwardDiff.jacobian(δ -> vec(update(rotr, δ).m), zeros(3))
+    jacl = ForwardDiff.jacobian(δ -> vec(update(rotl, δ).m), zeros(3))
+    @test jacr ≈ reduce(hcat, vec(rotr.m * G) for G in GENERATORS)
+    @test jacl ≈ reduce(hcat, vec(G * rotl.m) for G in GENERATORS)
+    # ... and agrees with a finite difference of the plain path
+    @test isapprox(jacr, fdjacobian(rotr); rtol=1e-6)
+    @test isapprox(jacl, fdjacobian(rotl); rtol=1e-6)
 
     # Test poses
     updatevec = zeros(6)
@@ -55,4 +68,11 @@ const inverse = VisualGeometryOptimization.inverse
     posee = update(EffPose3D(pose), updatevec)
     @test getvec(inverse(pose) * (posee * point)) ≈ getvec(point)
     @test getvec(pose * (inverse(posee) * point)) ≈ getvec(point)
+
+    # A zero update leaves every geometry type unchanged
+    for x in (Point3D(0.3, -0.2, 1.5), Rotation3DR(0.1, 0.2, -0.3), Rotation3DL(-0.2, 0.4, 0.1), UnitVec3D(0.3, -0.2, 1.5),
+              Pose3D(0.1, 0.2, -0.3, 1., 2., 3.), UnitPose3D(Rotation3DR(0.1, 0.2, -0.3), UnitVec3D(0.3, -0.2, 1.5)),
+              EffPose3D(0.1, 0.2, -0.3, 1., 2., 3.))
+        @test flatten(update(x, zeros(dynamic(nvars(x))))) == flatten(x)
+    end
 end

@@ -1,4 +1,4 @@
-using VisualGeometryOptimization, NLLSsolver, Test, StaticArrays, LinearAlgebra
+using VisualGeometryOptimization, NLLSModel, SecondOrderOptimization, OptimizationVariableInterface, ForwardDiff, Static, Test, StaticArrays, LinearAlgebra
 
 function create_bal_problem(ncameras, nlandmarks, propvisible)
     problem = VisualGeometryOptimization.BALProblem()
@@ -27,7 +27,7 @@ function create_bal_problem(ncameras, nlandmarks, propvisible)
         end
     end
 
-    # Return the NLLSProblem
+    # Return the model
     return problem
 end
 
@@ -45,16 +45,30 @@ end
 @testset "optimizeba.jl" begin
     # Generate some test data for a dense problem
     problem = create_bal_problem(3, 5, 1.0)
-    
+
+    # The hand-written Jacobian for both variables matches ForwardDiff's, and is computed without allocating.
+    # The variables are perturbed so that the residual is not zero, which a relative comparison could not check.
+    res = first(problem.costs[VisualGeometryOptimization.BALResidual{Float64}])
+    im, point = getvars(res, problem.variables)
+    im = update(im, vcat(randn(SVector{6, Float64}) * 0.01, zeros(SVector{3, Float64})))
+    point = update(point, randn(SVector{3, Float64}) * 0.1)
+    r, jac = computeresjac(static(3), res, im, point)
+    @test r ≈ computeresidual(res, im, point)
+    @test jac ≈ ForwardDiff.jacobian(δ -> computeresidual(res, update(im, δ[SVector(1, 2, 3, 4, 5, 6, 7, 8, 9)]), update(point, δ[SVector(10, 11, 12)])), zeros(12))
+    jacallocs(res, im, point) = @allocated computeresjac(static(3), res, im, point)
+    jacallocs(res, im, point)
+    @test jacallocs(res, im, point) == 0
+
     # Optimze just the landmarks
     problem = perturb_bal_problem(problem, 0.1, 0.0)
-    NLLSsolver.optimizesingles!(problem, NLLSOptions(), Point3D{Float64})
+    optimizesingles!(problem, OptimizationOptions(), Point3D{Float64})
     @test cost(problem) < 1.e-10
 
     # Optimize problem
     problem = perturb_bal_problem(problem, 0.1, 0.01)
     result = optimize!(problem)
-    @test cost(problem) == result.bestcost
+    # The model's cost is recomputed after the run, so it differs from bestcost by rounding (here at the 1e-23 level)
+    @test isapprox(cost(problem), result.bestcost; rtol=1e-6, atol=1e-18)
     @test result.bestcost < 1.e-10
 
     # Generate & optimize a sparse problem
