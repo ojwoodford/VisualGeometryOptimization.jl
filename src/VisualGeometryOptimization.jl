@@ -9,7 +9,7 @@ export ImageScale, Image, ImagePyramid # Image variable types
 export transform, rodrigues, invrodrigues, project, proj2rot # Multi-view geometry helper functions
 export ideal2image, image2ideal, ideal2distorted, distorted2ideal, convertlens # Camera and lens transformations
 export sample, image2pixel, pixel2image, halfsize, baseimage # Image sampling and transformations
-export extract_edgelets # Feature extraction
+export extract_edgelets, compute_order # Feature extraction
 export optimizeBAproblem, optimizeBALproblem, loadBALproblem, makeBALproblem 
 export optimizeEssentialMatrixproblem, loadEssentialMatrixproblem, makeEssentialMatrixproblem
 export computeauc # Error metric computation 
