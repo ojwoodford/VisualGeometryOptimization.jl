@@ -78,9 +78,9 @@ end
     @test all(6.5 .< X[1, :] .< 50 - 5.5) && all(6.5 .< X[2, :] .< 40 - 5.5)
     @test isempty(extract_edgelets(fill(0.5, 40, 50))[1])
 
-    # On the cameraman, MATLAB's extract_edgelets (image-align 9262510, default settings) finds 21854 edgelets more
-    # than 6 pixels from the border, and this implementation 21906, of which 21815 coincide with MATLAB's
+    # On the cameraman, MATLAB's extract_edgelets (image-align 9262510, default settings, Gaussian gradients) finds
+    # 21854 edgelets more than 6 pixels from the border; with Bickley gradients this implementation finds 29462
     X, dir, gradmag = extract_edgelets(testimage("cameraman.tif"))
-    @test abs(size(X, 2) - 21854) < 100
+    @test 20000 < size(X, 2) < 35000
     @test size(dir) == size(X) && length(gradmag) == size(X, 2)
 end

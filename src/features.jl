@@ -1,17 +1,5 @@
 using StaticArrays, Images, Interpolations
 
-# Kernels for Images' `imgradients` giving MATLAB's `imgrad(I, 1)`: separable Gaussian (σ = 1, 5 taps)
-# smoothing and derivative, normalized so that a ramp of slope 1 has gradient 1
-function gaussian1gradientkernel(extended::NTuple{2,Bool}, d::Integer)
-    x = -2:2
-    g = exp.(-0.5 .* x .* x)
-    g = g ./ sum(g)
-    gp = x .* g
-    gp = gp ./ sum(abs.(gp) .* abs.(x)) # imfilter correlates, so the derivative is positive towards increasing index
-    k = ntuple(i -> extended[i] ? centered(i == d ? gp : g) : centered([1.0]), 2)
-    return kernelfactors(k)
-end
-
 # Greedy non-maximum suppression: visiting candidates in decreasing score, keep one unless a kept candidate
 # lies within `radius` of it, on the pixel grid. This keeps the same points as MATLAB's iterated
 # `imnonmaxsup(I, radius, 0)`, up to ties.
@@ -38,10 +26,11 @@ end
     X, dir, gradmag = extract_edgelets(im; mingradmag=1/255, nonmaxradius=1.5, mask=trues(size(im)))
 
 Find the edgelets in the image `im`: the points of locally maximal gradient magnitude along the gradient, to
-sub-pixel accuracy, as MATLAB's `extract_edgelets` from the image-align repository does with its default
+sub-pixel accuracy, much as MATLAB's `extract_edgelets` from the image-align repository does with its default
 settings.
 
-The gradients are Gaussian derivatives (σ = 1 pixel) of the gray-level image, in intensity units per pixel. A
+The gradients are Images' `imedge` with the Bickley kernel (MATLAB's default is a Gaussian derivative, σ = 1
+pixel), of the gray-level image, in intensity units per pixel. A
 pixel is an edgelet if its gradient magnitude exceeds `mingradmag`, is greater than the magnitude one pixel
 down the gradient and at least the magnitude one pixel up it (interpolated bilinearly), and is not within
 `nonmaxradius` pixels of a stronger edgelet; and if `mask` is true there and it is more than 6 pixels from the
@@ -63,12 +52,11 @@ To choose the best `n` of a set of edgelets, spread across the image or a region
 function extract_edgelets(im::AbstractMatrix; mingradmag::Real=1/255, nonmaxradius::Real=1.5, mask::AbstractMatrix{Bool}=trues(size(im)))
     size(mask) == size(im) || throw(DimensionMismatch("mask must be the size of the image"))
     I = Float64.(Gray.(im))
-    Iy, Ix = imgradients(I, gaussian1gradientkernel, "symmetric")
-    return edgeletsfromgradients(Ix, Iy, mask, mingradmag, nonmaxradius) # Function barrier: imgradients' output type is not inferred
+    Iy, Ix, mag, _ = imedge(I, KernelFactors.bickley, "replicate")
+    return edgeletsfromgradients(Ix, Iy, mag, mask, mingradmag, nonmaxradius) # Function barrier: imedge's output type is not inferred
 end
 
-function edgeletsfromgradients(Ix::AbstractMatrix{Float64}, Iy::AbstractMatrix{Float64}, mask::AbstractMatrix{Bool}, mingradmag::Real, nonmaxradius::Real)
-    mag = hypot.(Ix, Iy)
+function edgeletsfromgradients(Ix::AbstractMatrix{Float64}, Iy::AbstractMatrix{Float64}, mag::AbstractMatrix{Float64}, mask::AbstractMatrix{Bool}, mingradmag::Real, nonmaxradius::Real)
     magitp = interpolate(mag, BSpline(Linear())) # Indexed (y, x)
 
     # Candidates: inside the border and the mask, above the threshold, and maximal along the gradient
