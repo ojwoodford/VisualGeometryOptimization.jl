@@ -1,4 +1,4 @@
-using NLLSsolver, StaticArrays
+using StaticArrays
 
 # Patches are structures that contain coordinates and image intensities
 # World patches contain world coordinates, image patches contain image coordinates
@@ -10,13 +10,13 @@ end
 isnormalized(::StaticWorldPatchNCC) = true
 
 # A PatchResidual links a source patch to a target image
-struct PatchResidual{TP, TI} <: NLLSsolver.AbstractResidual
+struct PatchResidual{TP, TI} <: AbstractResidual
     patch::Ref{TP}
     image::Ref{TI}
 end
 
 # Compute a photometric error
-function NLLSsolver.computeresidual(patchres::PatchResidual, warp)
+function computeresidual(patchres::PatchResidual, warp)
     # Compute the patch image coordinates
     imcoords = transform(warp, patchres.patch[].coords)
     # Sample the image

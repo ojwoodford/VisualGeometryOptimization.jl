@@ -1,47 +1,35 @@
-using VisualGeometryOptimization, NLLSsolver
+using VisualGeometryOptimization, NLLSModel, SecondOrderOptimization, Static
+using VisualGeometryOptimization: BALResidual
 
 startproblem = loadBALproblem("problem-21-11315")
-options = NLLSOptions(; reldcost=1.0e-6, maxiters=1000)
+options = OptimizationOptions(; reldcost=1.0e-6, maxiters=1000)
 
-NLLSsolver.robustkernel(::BALResidual) = GemanMcclureKernel(3.)
+# 1. A fixed Geman-McClure kernel, first wide, then narrow
+NLLSModel.robustkernel(::BALResidual) = GemanMcclureKernel(3.)
 problem = deepcopy(startproblem)
 result = optimize!(problem, options)
 niters = result.niterations
-NLLSsolver.robustkernel(::BALResidual) = GemanMcclureKernel(1.)
+NLLSModel.robustkernel(::BALResidual) = GemanMcclureKernel(1.)
 result = optimize!(problem, options)
 niters += result.niterations
 auc1 = computeauc(problem, 2.0, BALResidual{Float64})
 
-mutable struct ContaminatedGaussianReference
-    kernel::ContaminatedGaussian
-end
-mycontamref = ContaminatedGaussianReference(ContaminatedGaussian(1.0, 100.0, 0.1))
+# 2. A contaminated Gaussian kernel, refitted to the squared residual norms after every 5 iterations, as an outer loop,
+#    until an inner run stops before its 5 iterations are up. The iteration counts are not comparable with those of this
+#    example's earlier version, which refitted the kernel inside the optimizer's callback.
+const kernel = Ref(ContaminatedGaussian(1.0, 100.0, 0.1, static(2)))
+NLLSModel.robustkernel(::BALResidual) = kernel[]
+squarederrors(problem) = [sum(abs2, computeresidual(res, getvars(res, problem.variables)...)) for res in problem.costs[BALResidual{Float64}]]
 
-function optimisekernel!(problem, vars=problem.variables)
-    # Compute the squared errors
-    squarederrors = [NLLSsolver.sqnorm(NLLSsolver.computeresidual(res, getvars(res, vars)...)) for res in problem.costs[BALResidual{Float64}]]
-    # Optimize the kernel parameters
-    mycontamref.kernel = NLLSsolver.optimize(mycontamref.kernel, squarederrors)
-    return nothing
-end
-
-function emcallback(cost, problem, data, trailingargs...)
-    if mod(data.iternum, 5) != 4
-        return cost, 0
-    end
-    # Optimize the kernel parameters
-    optimisekernel!(problem, problem.varnext)
-    # Recompute the cost
-    data.timecost += NLLSsolver.@elapsed_ns newcost = NLLSsolver.cost(problem.varnext, problem.costs)
-    data.costcomputations += 1
-    # Return cost and do not trigger termination
-    return newcost, 0
-end
-
-NLLSsolver.robustkernel(::BALResidual) = mycontamref.kernel
 problem = deepcopy(startproblem)
-result = optimize!(problem, options, nothing, emcallback)
-niters2 = result.niterations
+inneroptions = OptimizationOptions(; reldcost=1.0e-6, maxiters=5)
+niters2 = 0
+while niters2 < 1000
+    local result = optimize!(problem, inneroptions)
+    global niters2 += result.niterations
+    kernel[] = optimizerobustifier(kernel[], squarederrors(problem))
+    result.termination & TERMINATION_MAX_ITERS == 0 && break
+end
 auc2 = computeauc(problem, 2.0, BALResidual{Float64})
 
 show((niters, niters2, auc1, auc2))
