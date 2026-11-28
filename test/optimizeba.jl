@@ -54,7 +54,8 @@ end
     # Optimize problem
     problem = perturb_bal_problem(problem, 0.1, 0.01)
     result = optimize!(problem)
-    @test cost(problem) == result.bestcost
+    # The model's cost is recomputed after the run, so it differs from bestcost by rounding (here at the 1e-23 level)
+    @test isapprox(cost(problem), result.bestcost; rtol=1e-6, atol=1e-18)
     @test result.bestcost < 1.e-10
 
     # Generate & optimize a sparse problem
