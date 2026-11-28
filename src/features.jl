@@ -1,30 +1,15 @@
-using StaticArrays, Images
+using StaticArrays, Images, Interpolations
 
-# Image gradients, as MATLAB's `imgrad(I, 1)`: separable Gaussian (σ = 1, 5 taps) smoothing and derivative,
-# normalized so that a ramp of slope 1 has gradient 1, with symmetric padding. Returns (Ix, Iy).
-function gaussiangradients(im::AbstractMatrix{Float64})
+# Kernels for Images' `imgradients` giving MATLAB's `imgrad(I, 1)`: separable Gaussian (σ = 1, 5 taps)
+# smoothing and derivative, normalized so that a ramp of slope 1 has gradient 1
+function gaussian1gradientkernel(extended::NTuple{2,Bool}, d::Integer)
     x = -2:2
     g = exp.(-0.5 .* x .* x)
     g = g ./ sum(g)
     gp = x .* g
-    gp = gp ./ sum(abs.(gp) .* abs.(x))
-    # imfilter correlates, so the derivative kernel is positive in the positive direction
-    Ix = imfilter(im, kernelfactors((centered(g), centered(gp))), "symmetric")
-    Iy = imfilter(im, kernelfactors((centered(gp), centered(g))), "symmetric")
-    return Ix, Iy
-end
-
-# Bilinear interpolation of `A[y, x]`, for a point at least one pixel inside the border
-@inline function bilinear(A::AbstractMatrix, x::Float64, y::Float64)
-    x0 = floor(Int, x)
-    y0 = floor(Int, y)
-    fx = x - x0
-    fy = y - y0
-    @inbounds begin
-        top = A[y0, x0] + fx * (A[y0, x0+1] - A[y0, x0])
-        bot = A[y0+1, x0] + fx * (A[y0+1, x0+1] - A[y0+1, x0])
-    end
-    return top + fy * (bot - top)
+    gp = gp ./ sum(abs.(gp) .* abs.(x)) # imfilter correlates, so the derivative is positive towards increasing index
+    k = ntuple(i -> extended[i] ? centered(i == d ? gp : g) : centered([1.0]), 2)
+    return kernelfactors(k)
 end
 
 # Greedy non-maximum suppression: visiting candidates in decreasing score, keep one unless a kept candidate
@@ -78,11 +63,16 @@ To choose the best `n` of a set of edgelets, spread across the image or a region
 function extract_edgelets(im::AbstractMatrix; mingradmag::Real=1/255, nonmaxradius::Real=1.5, mask::AbstractMatrix{Bool}=trues(size(im)))
     size(mask) == size(im) || throw(DimensionMismatch("mask must be the size of the image"))
     I = Float64.(Gray.(im))
-    Ix, Iy = gaussiangradients(I)
+    Iy, Ix = imgradients(I, gaussian1gradientkernel, "symmetric")
+    return edgeletsfromgradients(Ix, Iy, mask, mingradmag, nonmaxradius) # Function barrier: imgradients' output type is not inferred
+end
+
+function edgeletsfromgradients(Ix::AbstractMatrix{Float64}, Iy::AbstractMatrix{Float64}, mask::AbstractMatrix{Bool}, mingradmag::Real, nonmaxradius::Real)
     mag = hypot.(Ix, Iy)
+    magitp = interpolate(mag, BSpline(Linear())) # Indexed (y, x)
 
     # Candidates: inside the border and the mask, above the threshold, and maximal along the gradient
-    h, w = size(I)
+    h, w = size(mag)
     candidates = CartesianIndex{2}[]
     offsets = Float64[]
     for x in 7:w-6, y in 7:h-6
@@ -90,8 +80,8 @@ function extract_edgelets(im::AbstractMatrix; mingradmag::Real=1/255, nonmaxradi
         (mask[y, x] && c > mingradmag) || continue
         dx = Ix[y, x] / c
         dy = Iy[y, x] / c
-        first = bilinear(mag, x + dx, y + dy)
-        last = bilinear(mag, x - dx, y - dy)
+        first = magitp(y + dy, x + dx)
+        last = magitp(y - dy, x - dx)
         (c >= first && c > last) || continue # Of a tie along the gradient, keep the darker pixel, so an edge midway between pixels is found
         push!(candidates, CartesianIndex(y, x))
         push!(offsets, (-0.5 * (last - first)) / (2 * c - (first + last)))
