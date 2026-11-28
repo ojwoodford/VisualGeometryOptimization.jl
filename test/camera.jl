@@ -1,4 +1,4 @@
-using VisualGeometryOptimization, NLLSsolver, StaticArrays, ForwardDiff, Test, Static
+using VisualGeometryOptimization, OptimizationVariableInterface, StaticArrays, ForwardDiff, Test, Static
 
 function testcamera(cam, x)
     # Test image to ideal transformations
@@ -36,6 +36,9 @@ end
     testcamera(NoDistortionCamera(f, c), x)
     testcamera(ExtendedUnifiedCamera(f, c, 0.1, 0.1), x)
     testcamera(ExtendedUnifiedCamera(f, c, 0.5, 0.2), x)
+
+    # The focal length is updated multiplicatively, exactly in its log parameterization
+    @test VisualGeometryOptimization.focallength(update(SimpleCamera(f[1]), [log(2.0)], 1)) ≈ 2 * f[1] rtol=1e-15
 
     # Test lens distortion model conversion
     halfimsz = 1.
