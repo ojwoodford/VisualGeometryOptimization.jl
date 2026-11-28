@@ -1,5 +1,3 @@
-import NLLSsolver: NLLSProblem
-
 # Compute the Area Under Curve for errors, truncated at a given threshold
 function computeauc(errors::Vector, threshold)
     # Add the origin and scale the errors by the threshold
@@ -28,9 +26,9 @@ function computeerrors(residuals, variables)
     # Compute all the errors
     errors = Vector{Float64}(undef, length(residuals))
     for (ind, res) in enumerate(residuals)
-        errors[ind] = norm(NLLSsolver.computeresidual(res, NLLSsolver.getvars(res, variables)...))
+        errors[ind] = norm(computeresidual(res, getvars(res, variables)...))
     end
     return errors
 end
 
-computeauc(problem::NLLSProblem, threshold, restype=first(keys(problem.costs))) = computeauc(computeerrors(restype isa Integer ? problem.costs.data[restype] : problem.costs[restype], problem.variables), threshold)
+computeauc(problem::Model, threshold, restype::DataType=first(keys(problem.costs))) = computeauc(computeerrors(problem.costs[restype], problem.variables), threshold)

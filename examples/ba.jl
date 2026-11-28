@@ -1,4 +1,4 @@
-using VisualGeometryOptimization, NLLSsolver
+using VisualGeometryOptimization, NLLSModel
 
-NLLSsolver.robustkernel(::VisualGeometryOptimization.BALResidual) = Huber2oKernel(2.)
+NLLSModel.robustkernel(::VisualGeometryOptimization.BALResidual) = Huber2oKernel(2.)
 optimizeBALproblem("problem-16-22106");

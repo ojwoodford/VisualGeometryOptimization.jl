@@ -1,4 +1,4 @@
-using VisualGeometryOptimization, VisualGeometryDatasets, NLLSsolver, Test, StaticArrays, LinearAlgebra, Static
+using VisualGeometryOptimization, VisualGeometryDatasets, NLLSModel, SecondOrderOptimization, OptimizationVariableInterface, Test, StaticArrays, LinearAlgebra, Static
 import VisualGeometryOptimization: PairwisePose, EpipolarResidualPair, EssentialMatrixProblem, getvec
 
 # Calibration matrix with a single focal length and a principal point
@@ -93,7 +93,7 @@ end
     problem = makeEssentialMatrixproblem(create_twoview_pair(100, R, t, KA, KB))
     problem.variables[1] = update(problem.variables[1], SVector(0.02, -0.03, 0.01, 0.05, -0.05))
     @test all(>(1.e-3), poseerrors(problem.variables[1], R, t))
-    result = optimize!(problem, NLLSOptions(; maxiters=100))
+    result = optimize!(problem, OptimizationOptions(; maxiters=100))
     @test result.bestcost < 1.e-10
     @test all(<(1.e-6), poseerrors(problem.variables[1], R, t))
 

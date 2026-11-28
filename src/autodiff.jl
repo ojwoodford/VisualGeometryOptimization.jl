@@ -1,4 +1,3 @@
-using ForwardDiff #, Interpolations, StaticArrays
 value(x) = ForwardDiff.value(x)
 du(x) = ForwardDiff.partials(x)
 
