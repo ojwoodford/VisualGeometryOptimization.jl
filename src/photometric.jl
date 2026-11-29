@@ -1,5 +1,3 @@
-using StaticArrays
-
 # Patches are structures that contain coordinates and image intensities
 # World patches contain world coordinates, image patches contain image coordinates
 struct StaticWorldPatchNCC{TC, TV, N, DC, DV}

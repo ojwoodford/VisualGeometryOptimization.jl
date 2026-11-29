@@ -1,5 +1,3 @@
-using StaticArrays, Images, Interpolations
-
 # Greedy non-maximum suppression: visiting candidates in decreasing score, keep one unless a kept candidate
 # lies within `radius` of it, on the pixel grid. This keeps the same points as MATLAB's iterated
 # `imnonmaxsup(I, radius, 0)`, up to ties.

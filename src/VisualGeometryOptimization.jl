@@ -15,6 +15,7 @@ export optimizeEssentialMatrixproblem, loadEssentialMatrixproblem, makeEssential
 export computeauc # Error metric computation 
 
 using StaticArrays, LinearAlgebra, Static
+using Images, ImageTransformations, Interpolations
 using ForwardDiff: ForwardDiff
 using VisualGeometryDatasets: loadbaldataset, loadransac2020twoview
 import OptimizationVariableInterface: nvars, update

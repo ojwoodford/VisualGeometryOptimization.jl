@@ -1,5 +1,3 @@
-using Images, ImageTransformations, Interpolations, StaticArrays
-
 # ImageScale is a structure that contains the offset and scale of an image
 struct ImageScale{T<:Real}
     offset::SVector{2, T}
