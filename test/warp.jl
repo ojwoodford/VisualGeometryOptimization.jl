@@ -4,20 +4,36 @@ using VisualGeometryOptimization, OptimizationVariableInterface, Static, StaticA
     # Test projective warp definition
     warp = HomographyWarp()
     @test nvars(warp) == static(8)
+    @test nvars(TranslationWarp()) == static(2)
+    @test nvars(ShiftRotateScaleWarp()) == static(4)
+    @test nvars(AffineWarp()) == static(6)
 
-    # Test update function
-    updatevec = [0.4, 0.1, 0.2, 0.01, 0.02, 0.03, -0.01, 0.04, 0.05, 0.7]
-    updated_warp = update(warp, updatevec, 2)
-    @test updated_warp.mat == SMatrix{3, 3, Float64, 9}(1.05, -0.02, 0.1,
-                                                        0.0, 0.99, 0.2,
-                                                        0.04, 0.05, 0.96)
+    # The update's generators, term by term against MATLAB's direct_options.m: options.update(v(1:n)), for
+    # warp_type n = 2, 4, 6, 8, printed by MATLAB (column-major) for this v
+    v = [0.11, -0.07, 0.05, 0.03, -0.02, 0.04, 0.006, -0.008]
+    matlab = Dict(2 => [1, 0, 0, 0, 1, 0, 0.11, -0.070000000000000007, 1],
+                  4 => [1.03, 0.050000000000000003, 0, -0.050000000000000003, 1.03, 0, 0.11, -0.070000000000000007, 0.93999999999999995],
+                  6 => [1.01, 0.089999999999999997, 0, -0.010000000000000002, 1.05, 0, 0.11, -0.070000000000000007, 0.93999999999999995],
+                  8 => [1.01, 0.089999999999999997, 0.0060000000000000001, -0.010000000000000002, 1.05, -0.0080000000000000002, 0.11, -0.070000000000000007, 0.93999999999999995])
+    for W in (TranslationWarp, ShiftRotateScaleWarp, AffineWarp, HomographyWarp)
+        n = Int(nvars(W()))
+        @test vec(update(W(), v[1:n]).mat) ≈ matlab[n] atol=1e-15
+        # Right composition, with an offset into the update vector
+        A = W(SMatrix{3, 3}(1.1, 0.2, 0.001, -0.1, 0.9, 0.002, 5.0, -3.0, 1.0))
+        @test update(A, [0.0; v[1:n]], 2).mat ≈ A.mat * reshape(matlab[n], 3, 3)
+    end
 
-    # Test transform function
+    # Test transform function, against the definition, for points as columns, homogeneous columns and single points
+    H = update(warp, [0.4, 0.1, 0.2, 0.01, 0.02, 0.03, -0.01, 0.04, 0.05, 0.7], 2)
     coords = SMatrix{2, 3, Float64, 6}(1.0, 2.0, 1.0, 3.0, 4.0, 1.0)
-    gt = SMatrix{2, 3, Float64, 6}(0.7465753424657535, 1.3767123287671232, 0.6566265060240963, 1.8072289156626504, 2.717948717948718, 0.6153846153846154)
-    transformed_coords = transform(updated_warp, coords)
-    @test transformed_coords ≈ gt
-    coords = SMatrix{3, 3, Float64, 9}(1.0, 2.0, 1.0, 1.0, 3.0, 1.0, 2.0, 0.5, 0.5)
-    transformed_coords = transform(updated_warp, coords)
-    @test transformed_coords ≈ gt
+    gt = hcat([(H.mat * [p; 1])[1:2] / (H.mat * [p; 1])[3] for p in eachcol(coords)]...)
+    @test transform(H, coords) ≈ gt
+    @test transform(H, SMatrix{3, 3, Float64, 9}(1.0, 2.0, 1.0, 1.0, 3.0, 1.0, 2.0, 0.5, 0.5)) ≈ gt
+    @test transform(H, SVector(1.0, 3.0)) ≈ gt[:, 2]
+    @test transform(H, SVector(1.0, 3.0)) isa SVector{2, Float64}
+
+    # transform allocates nothing
+    transform(H, coords); transform(H, coords[:, 1])
+    @test (@allocated transform(H, coords)) == 0
+    @test (@allocated transform(H, SVector(1.0, 3.0))) == 0
 end
