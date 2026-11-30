@@ -18,7 +18,15 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff
     @test size(impyr.level[1]) == (512, 512)
     @test size(impyr.level[5]) == (32, 32)
 
-    # Test sampling from the image
+    # Test sampling from the image: points are (x, y), x the column, pixel centres at integers
     x = SVector(205.0, 267.0)
-    @test sample(impyr.level[1], x) == baseimage(impyr.level[1])[205, 267]
+    @test sample(impyr.level[1], x) == baseimage(impyr.level[1])[267, 205]
+
+    # An asymmetric image: the value is 10 * row + column
+    im = [10.0 * r + c for r in 1:4, c in 1:6]
+    image = Image(im, 0.0, 0.0, 1.0)
+    @test sample(image, SVector(5.0, 2.0)) == 25.0 # x = 5 is the column, y = 2 the row
+    @test sample(image, SVector(2.25, 3.5)) ≈ 37.25 # Bilinear between pixel centres
+    @test sample(image, [SVector(1.0, 1.0), SVector(6.0, 4.0)]) == [11.0, 46.0]
+    @test sample(image, SVector(SVector(1.0, 1.0), SVector(6.0, 4.0))) === SVector(11.0, 46.0)
 end

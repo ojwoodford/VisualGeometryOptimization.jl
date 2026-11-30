@@ -25,8 +25,22 @@ Image(im::TI, imscale::ImageScale{TS}) where {TI <: AbstractMatrix, TS} = Image(
 Image(im::AbstractMatrix, xoff, yoff, scale) = Image(im, ImageScale(xoff, yoff, scale))
 Base.size(im::Image) = Base.size(im.iminterpolator)
 
-# Sample: convert to pixel coordinates, then call the interpolator
-sample(iminterpolator::AbstractInterpolation, pixcoords::SVector{2, T}) where T <: Real = iminterpolator(pixcoords[1], pixcoords[2])
+"""
+    sample(image::Image, p::SVector{2})
+    sample(image::Image, points)
+
+Sample `image` at the point `p`, or at each of `points` (an `SVector` or a `Vector` of `SVector{2}`s), by bilinear
+interpolation.
+
+Points are `(x, y)`: `x` is the column and `y` the row of the image matrix, so `p` samples `im[y, x]`. Pixel coordinates are
+1-based, with the centre of pixel `im[r, c]` at `(c, r)`; a point is first mapped from image to pixel coordinates by the
+image's `ImageScale` ([`image2pixel`](@ref)). This is the convention of the edgelets ([`extract_edgelets`](@ref)), the
+warps and VisualGeometryDatasets.
+"""
+function sample end
+
+# Sample: convert to pixel coordinates, then call the interpolator, which is indexed (row, column)
+sample(iminterpolator::AbstractInterpolation, pixcoords::SVector{2, T}) where T <: Real = iminterpolator(pixcoords[2], pixcoords[1])
 sample(image::Image, imcoords::SVector{2, T}) where T <: Real = sample(image.iminterpolator, image2pixel(image.imscale, imcoords))
 sample(image::Image, imcoords::Vector{SVector{2, T}}) where T <: Real = [sample(image, imcoord) for imcoord in imcoords]
 sample(image::Image, imcoords::SVector{N, SVector{2, T}}) where {N, T <: Real} = SVector(ntuple(i -> sample(image, imcoords[i]), Val(N)))
