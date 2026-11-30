@@ -1,4 +1,4 @@
-using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff
+using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, ImageCore
 
 @testset "image.jl" begin
     # Test pixel to image transformations
@@ -29,4 +29,23 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff
     @test sample(image, SVector(2.25, 3.5)) ≈ 37.25 # Bilinear between pixel centres
     @test sample(image, [SVector(1.0, 1.0), SVector(6.0, 4.0)]) == [11.0, 46.0]
     @test sample(image, SVector(SVector(1.0, 1.0), SVector(6.0, 4.0))) === SVector(11.0, 46.0)
+
+    # Images are float matrices; out-of-bounds samples are the fill value, with zero derivatives
+    @test sample(image, SVector(0.5, 2.0)) == 0.0 # The default fill
+    image = Image(im, 0.0, 0.0, 1.0; fill = -100)
+    @test sample(image, SVector(6.5, 2.0)) == -100.0
+    @test sample(image, SVector(3.0, 4.01)) == -100.0
+    @test sample(image, SVector(6.0, 4.0)) == 46.0 # The outer pixel centre is inside
+    @test ForwardDiff.gradient(p -> sample(image, p), SVector(7.0, 2.0)) == SVector(0.0, 0.0)
+    @test ForwardDiff.gradient(p -> sample(image, p), SVector(2.25, 3.5)) ≈ SVector(1.0, 10.0)
+    imu8 = UInt8[10 20; 30 255]
+    for (input, value) in ((imu8, 255.0), (N0f8.(imu8 ./ 255), 1.0), (Gray.(N0f8.(imu8 ./ 255)), 1.0), (Float32.(imu8), 255f0))
+        image = Image(input, 0.0, 0.0, 1.0; fill = 128)
+        @test baseimage(image) isa Matrix{typeof(value)}
+        @test sample(image, SVector(2.0, 2.0)) == value
+        @test sample(image, SVector(3.0, 2.0)) == 128
+    end
+    @test baseimage(Image(RGB{N0f8}.([RGB(1, 1, 1) RGB(0, 0, 0); RGB(0, 0, 0) RGB(1, 1, 1)]), 0.0, 0.0, 1.0)) ≈ [1.0 0.0; 0.0 1.0]
+    # The pyramid keeps the fill value
+    @test sample(halfsize(Image(rand(8, 8), 0.0, 0.0, 1.0; fill = -100)), SVector(0.0, 1.0)) == -100.0
 end

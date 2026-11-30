@@ -16,14 +16,37 @@ image2pixel(imscale, x) = x .* imscale.scale .+ imscale.offset
 pixel2image(imscale, x) = (x .- imscale.offset) .* imscale.invscale
 pixel2image(imscale, x, W) = ((x .- imscale.offset) .* imscale.invscale, W .* imscale.scale)
 
+"""
+    Image(im::AbstractMatrix, imscale::ImageScale; fill = 0)
+    Image(im::AbstractMatrix, xoff, yoff, scale; fill = 0)
+
+An image to sample ([`sample`](@ref)), with the `ImageScale` that maps image coordinates to its pixel coordinates.
+
+`im` is converted once to a plain float matrix: a matrix of `AbstractFloat`s keeps its element type; any other real
+(`UInt8`, `N0f8`, ...) or gray (`Gray{N0f8}`, ...) element becomes `Float64`, with its numeric value (so a `UInt8` image is
+on a 0–255 scale and an `N0f8` image on a 0–1 scale); a color image is converted to gray first. A sample outside the
+image (beyond the outer pixel centres) is `fill`, as are its derivatives zero.
+"""
 struct Image{TI<:AbstractInterpolation, TS}
     iminterpolator::TI
     imscale::ImageScale{TS}
     Image(iminterpolator::TI, imscale::ImageScale{TS}) where {TI <: AbstractInterpolation, TS} = new{TI, TS}(iminterpolator, imscale)
 end
-Image(im::TI, imscale::ImageScale{TS}) where {TI <: AbstractMatrix, TS} = Image(ImageTransformations.box_extrapolation(im), imscale)
-Image(im::AbstractMatrix, xoff, yoff, scale) = Image(im, ImageScale(xoff, yoff, scale))
+function Image(im::AbstractMatrix, imscale::ImageScale{TS}; fill::Real = 0) where TS
+    A = floatimage(im)
+    return Image(extrapolate(interpolate(A, BSpline(Linear())), convert(eltype(A), fill)), imscale)
+end
+Image(im::AbstractMatrix, xoff, yoff, scale; fill::Real = 0) = Image(im, ImageScale(xoff, yoff, scale); fill)
 Base.size(im::Image) = Base.size(im.iminterpolator)
+
+# Conversion of an image to a plain float matrix, done once when an Image is built
+floatimage(im::AbstractMatrix{<:AbstractFloat}) = Matrix(im)
+floatimage(im::AbstractMatrix{<:Real}) = Matrix{Float64}(im)
+floatimage(im::AbstractMatrix{<:AbstractGray}) = floatimage(gray.(im))
+floatimage(im::AbstractMatrix{<:Colorant}) = floatimage(Gray.(im))
+
+# The value of a sample outside the image
+fillvalue(image::Image) = image.iminterpolator.fillvalue
 
 """
     sample(image::Image, p::SVector{2})
@@ -47,7 +70,7 @@ sample(image::Image, imcoords::SVector{N, SVector{2, T}}) where {N, T <: Real} =
 
 # Downsample the image by a factor of 2
 baseimage(image::Image) = image.iminterpolator.itp.coefs
-halfsize(image::Image) = Image(imresize(baseimage(image), ratio=0.5), halfsize(image.imscale))
+halfsize(image::Image) = Image(imresize(baseimage(image), ratio=0.5), halfsize(image.imscale); fill = fillvalue(image))
 
 # Structure for storing an image pyramid
 struct ImagePyramid{TI, TS}
