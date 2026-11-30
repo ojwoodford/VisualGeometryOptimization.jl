@@ -1,4 +1,4 @@
-using VisualGeometryOptimization, OptimizationVariableInterface, Static, StaticArrays, Test
+using VisualGeometryOptimization, OptimizationVariableInterface, Static, StaticArrays, LinearAlgebra, Test
 
 @testset "warp.jl" begin
     # Test projective warp definition
@@ -36,4 +36,20 @@ using VisualGeometryOptimization, OptimizationVariableInterface, Static, StaticA
     transform(H, coords); transform(H, coords[:, 1])
     @test (@allocated transform(H, coords)) == 0
     @test (@allocated transform(H, SVector(1.0, 3.0))) == 0
+
+    # The four-point homography: maps each corner of a region to its perturbed position
+    X = SMatrix{2, 4}(101.0, 201.0, 101.0, 250.0, 150.0, 250.0, 150.0, 201.0)
+    D = SMatrix{2, 4}(0.3, -0.8, 1.1, 0.2, -0.5, 0.7, 0.4, -0.9) * 7
+    Hp = fourpointhomography(X, X + D)
+    @test Hp isa SMatrix{3, 3, Float64, 9}
+    @test Hp[3, 3] == 1
+    for i in 1:4
+        @test transform(HomographyWarp(Hp), X[:, i]) ≈ X[:, i] + D[:, i]
+    end
+    @test fourpointhomography(X, X) ≈ I(3) # No perturbation: the identity
+    # A known homography is recovered
+    Hk = H.mat / H.mat[3, 3]
+    @test fourpointhomography(X, transform(H, X)) ≈ Hk
+    @test fourpointhomography(Matrix(X), Matrix(transform(H, X))) ≈ Hk
+    @test_throws DimensionMismatch fourpointhomography(X[:, 1:3], X[:, 1:3])
 end

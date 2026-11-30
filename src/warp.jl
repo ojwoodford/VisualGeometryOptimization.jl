@@ -88,3 +88,42 @@ end
 @defineprojectivewarp(ShiftRotateScaleWarp, 15)
 @defineprojectivewarp(AffineWarp, 63)
 @defineprojectivewarp(HomographyWarp, 255)
+
+"""
+    H = fourpointhomography(X, Y)
+
+The homography that maps four points to four others: `X` and `Y` are `2 × 4` matrices of points `(x, y)`, columns in
+correspondence, and `H` (an `SMatrix{3, 3, Float64}`, scaled so that `H[3, 3] == 1`) maps each column of `X`, as `[x; y;
+1]`, to the matching column of `Y`, up to scale (as MATLAB's `compute_homography(X, Y)`). The points are normalized
+(centred on their mean, scaled to a mean distance of √2 from it) before the linear solve, for conditioning. No three of
+either set may be collinear.
+"""
+function fourpointhomography(X::AbstractMatrix{<:Real}, Y::AbstractMatrix{<:Real})
+    size(X) == (2, 4) && size(Y) == (2, 4) || throw(DimensionMismatch("X and Y must be 2 × 4"))
+    Xs = SMatrix{2, 4, Float64}(X)
+    Ys = SMatrix{2, 4, Float64}(Y)
+    Tx = normalizingtransform(Xs)
+    Ty = normalizingtransform(Ys)
+    x = Tx[SOneTo(2), SOneTo(2)] * Xs .+ Tx[SOneTo(2), 3]
+    y = Ty[SOneTo(2), SOneTo(2)] * Ys .+ Ty[SOneTo(2), 3]
+    # Each correspondence gives two equations in the eight unknowns of H (with H[3, 3] = 1), row-major h
+    A = SMatrix{8, 8, Float64}(ntuple(Val(64)) do k
+        r, c = (k - 1) % 8 + 1, (k - 1) ÷ 8 + 1
+        i = (r + 1) ÷ 2
+        xi, yi, ui, vi = x[1, i], x[2, i], y[1, i], y[2, i]
+        row = isodd(r) ? (xi, yi, 1.0, 0.0, 0.0, 0.0, -ui * xi, -ui * yi) : (0.0, 0.0, 0.0, xi, yi, 1.0, -vi * xi, -vi * yi)
+        return row[c]
+    end)
+    b = SVector{8, Float64}(ntuple(r -> isodd(r) ? y[1, (r + 1) ÷ 2] : y[2, (r + 1) ÷ 2], Val(8)))
+    h = A \ b
+    Hn = SMatrix{3, 3, Float64}(h[1], h[4], h[7], h[2], h[5], h[8], h[3], h[6], 1.0)
+    H = inv(Ty) * Hn * Tx
+    return H / H[3, 3]
+end
+
+# The similarity transform that centres points on their mean and scales them to a mean distance of √2 from it
+function normalizingtransform(X::SMatrix{2, N, Float64}) where N
+    m = sum(X; dims = 2)[:, 1] / N
+    s = sqrt(2) * N / sum(i -> norm(X[:, i] - m), 1:N)
+    return SMatrix{3, 3, Float64}(s, 0.0, 0.0, 0.0, s, 0.0, -s * m[1], -s * m[2], 1.0)
+end
