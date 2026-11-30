@@ -1,4 +1,4 @@
-using VisualGeometryOptimization, NLLSModel, OptimizationVariableInterface, StaticArrays, Static, ForwardDiff, LinearAlgebra, Test
+using VisualGeometryOptimization, NLLSModel, SecondOrderOptimization, OptimizationVariableInterface, StaticArrays, Static, ForwardDiff, LinearAlgebra, Test
 
 @testset "photometric.jl" begin
     # A smooth image on a 0-255 scale, and a generic warp
@@ -58,6 +58,46 @@ using VisualGeometryOptimization, NLLSModel, OptimizationVariableInterface, Stat
             # A robust kernel
             @test robustkernel(NCCPatchResidual(source, points, source, 1; kernel = GemanMcclureKernel(0.5))) === GemanMcclureKernel(0.5)
         end
+    end
+
+    # The inverse and ESM Jacobians
+    for points in (dense_patches(region, static(6))[11], dense_patches(region))
+        res = NCCPatchResidual(source, points, source, 1)
+        resinv = NCCPatchResidual(source, points, source, 1; jacobian = InverseJacobian())
+        resesm = NCCPatchResidual(source, points, source, 1; jacobian = ESMJacobian())
+        # Inverse: the Jacobian of the normalized source at the identity, whatever the warp
+        Jsrc = ForwardDiff.jacobian(d -> computeresidual(res, update(HomographyWarp(), d)), zeros(8))
+        r, J = copy.(computeresjac(static(1), resinv, W))
+        @test J ≈ Jsrc
+        @test r ≈ copy(computeresidual(res, W))
+        # ESM: the mean of the forward and inverse ones
+        Jfwd = copy(computeresjac(static(1), res, W)[2])
+        r, J = copy.(computeresjac(static(1), resesm, W))
+        @test J ≈ (Jfwd + Jsrc) / 2
+        @test r ≈ copy(computeresidual(res, W))
+        # At the solution on identical images (the identity), all three agree
+        @test copy(computeresjac(static(1), res, HomographyWarp())[2]) ≈ copy(computeresjac(static(1), resinv, HomographyWarp())[2])
+        @test copy(computeresjac(static(1), resesm, HomographyWarp())[2]) ≈ Jsrc
+        @test allocations(computeresjac, static(1), resinv, W) == 0
+        @test allocations(computeresjac, static(1), resesm, W) == 0
+    end
+
+    # Each converges on a synthetic translation, from the identity: the target is the source function shifted by t
+    f(x, y) = 128 + 60 * sin(x / 7) * cos(y / 5) + 30 * sin((x + y) / 11)
+    t = SVector(2.3, -1.7)
+    target = Image([f(c - t[1], r - t[2]) for r in 1:120, c in 1:160], 0.0, 0.0, 1.0; fill = -100)
+    source = Image([f(c, r) for r in 1:120, c in 1:160], 0.0, 0.0, 1.0; fill = -100)
+    for jacobian in (ForwardJacobian(), InverseJacobian(), ESMJacobian()), points in (dense_patches(region, static(6)), [dense_patches(region)])
+        model = Model(HomographyWarp{Float64}, eltype(map(p -> NCCPatchResidual(source, p, target, 1; jacobian), points)))
+        addvariable!(model, HomographyWarp())
+        for p in points
+            addcost!(model, NCCPatchResidual(source, p, target, 1; jacobian))
+        end
+        optimize!(model, OptimizationOptions(iterator = :dogleg, maxiters = 100); numthreads = 1)
+        # The region's corners land within 0.05 pixels of their translation (bilinear sampling of the shifted function
+        # leaves the minimum about 0.01 pixels from it)
+        corners = (SVector(40.0, 30.0), SVector(40.0, 79.0), SVector(89.0, 79.0), SVector(89.0, 30.0))
+        @test maximum(c -> norm(transform(model.variables[1], c) - (c + t)), corners) < 0.05
     end
 
     # Another warp type: the variable's type and the Jacobian's width follow it
