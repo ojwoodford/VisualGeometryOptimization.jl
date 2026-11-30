@@ -46,6 +46,15 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
         @test sample(image, SVector(3.0, 2.0)) == 128
     end
     @test baseimage(Image(RGB{N0f8}.([RGB(1, 1, 1) RGB(0, 0, 0); RGB(0, 0, 0) RGB(1, 1, 1)]), 0.0, 0.0, 1.0)) ≈ [1.0 0.0; 0.0 1.0]
+    # The pyramid's scaling matches 2 x 2 averaging: a point samples the same at every level of a bilinear image
+    im = [3.0 + 0.5 * c - 0.25 * r + 0.01 * r * c for r in 1:64, c in 1:96]
+    impyr = ImagePyramid(Image(im, 2.0, -1.0, 1.5))
+    @test length(impyr.level) == 2
+    for x in (SVector(10.3, 20.7), SVector(5.2, 15.2), SVector(30.0, 3.1))
+        @test sample(impyr.level[2], x) ≈ sample(impyr.level[1], x)
+    end
+    @test image2pixel(halfsize(ImageScale(2.0, -1.0, 1.5)), SVector(10.0, 20.0)) ≈ image2pixel(ImageScale(2.0, -1.0, 1.5), SVector(10.0, 20.0)) ./ 2 .+ 0.25
+
     # The pyramid keeps the fill value
     @test sample(halfsize(Image(rand(8, 8), 0.0, 0.0, 1.0; fill = -100)), SVector(0.0, 1.0)) == -100.0
 end

@@ -8,8 +8,9 @@ end
 ImageScale(xoff::T, yoff::T, scale::T) where T = ImageScale(SVector(xoff, yoff), scale)
 ImageScale(offset::SVector{2, T}) where T = ImageScale(offset, offset[1])
 
-# ImageScale is a structure that contains the offset and scale of an image
-halfsize(imscale::ImageScale) = ImageScale(imscale.offset .* 0.5, imscale.scale * 0.5)
+# The scale of an image halved by 2 x 2 averaging: with 1-based pixel centres, the fine pixel coordinate p maps to the
+# coarse one p / 2 + 1 / 4 (as MATLAB's directAlignHierarchical.m)
+halfsize(imscale::ImageScale{T}) where T = ImageScale(imscale.offset .* T(0.5) .+ T(0.25), imscale.scale * T(0.5))
 
 # Pixel to scale-invariant image coordinate conversion
 image2pixel(imscale, x) = x .* imscale.scale .+ imscale.offset
