@@ -11,6 +11,7 @@ export ideal2image, image2ideal, ideal2distorted, distorted2ideal, convertlens #
 export sample, image2pixel, pixel2image, halfsize, baseimage # Image sampling and transformations
 export extract_edgelets, compute_order # Feature extraction
 export dense_patches, edgelet_patch, dso_patch, EDGELET_OFFSETS # Sample layouts
+export NCCPatchResidual # Photometric residuals
 export optimizeBAproblem, optimizeBALproblem, loadBALproblem, makeBALproblem 
 export optimizeEssentialMatrixproblem, loadEssentialMatrixproblem, makeEssentialMatrixproblem
 export computeauc # Error metric computation 
@@ -18,11 +19,12 @@ export computeauc # Error metric computation
 using StaticArrays, LinearAlgebra, Static
 using Images, ImageTransformations, Interpolations
 using ForwardDiff: ForwardDiff
+using FastNorm: mean0norm1!!
 using VisualGeometryDatasets: loadbaldataset, loadransac2020twoview
 import OptimizationVariableInterface: nvars, update
 using OptimizationVariableInterface: ZeroToInfScalar, ZeroToOneScalar
-import NLLSModel: ndeps, nres, varindices, getvars, computeresidual, computeresjac, generatemeasurement
-using NLLSModel: Model, AbstractResidual, SimpleError2, addvariable!, addcost!
+import NLLSModel: ndeps, nres, varindices, getvars, computeresidual, computeresjac, generatemeasurement, robustkernel
+using NLLSModel: Model, AbstractResidual, SimpleError2, NoRobust, addvariable!, addcost!
 using SecondOrderOptimization: OptimizationOptions, optimize!, printoutcallback
 
 include("utils.jl")
@@ -33,6 +35,7 @@ include("warp.jl")
 include("image.jl")
 include("features.jl")
 include("layouts.jl")
+include("photometric.jl")
 include("bundleadjustment.jl")
 include("essentialmatrixrefinement.jl")
 end
