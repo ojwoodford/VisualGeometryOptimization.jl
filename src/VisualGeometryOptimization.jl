@@ -10,6 +10,7 @@ export transform, rodrigues, invrodrigues, project, proj2rot # Multi-view geomet
 export ideal2image, image2ideal, ideal2distorted, distorted2ideal, convertlens # Camera and lens transformations
 export sample, image2pixel, pixel2image, halfsize, baseimage # Image sampling and transformations
 export extract_edgelets, compute_order # Feature extraction
+export dense_patches, edgelet_patch, dso_patch, EDGELET_OFFSETS # Sample layouts
 export optimizeBAproblem, optimizeBALproblem, loadBALproblem, makeBALproblem 
 export optimizeEssentialMatrixproblem, loadEssentialMatrixproblem, makeEssentialMatrixproblem
 export computeauc # Error metric computation 
@@ -31,6 +32,7 @@ include("geometry.jl")
 include("warp.jl")
 include("image.jl")
 include("features.jl")
+include("layouts.jl")
 include("bundleadjustment.jl")
 include("essentialmatrixrefinement.jl")
 end

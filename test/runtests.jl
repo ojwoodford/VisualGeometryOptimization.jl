@@ -7,6 +7,7 @@ Random.seed!(1) # Fix the random test data, so test runs are reproducible
     include("geometry.jl")
     include("image.jl")
     include("features.jl")
+    include("layouts.jl")
     include("optimizeba.jl")
     include("warp.jl")
     include("essentialmatrixrefinement.jl")
