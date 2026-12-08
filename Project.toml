@@ -16,7 +16,7 @@ VisualGeometryDatasets = "962a53e2-84f2-440b-bfbc-4e96ec28357f"
 [compat]
 ForwardDiff = "0.10, 1"
 LinearAlgebra = "1.10"
-NLLSModel = "0.1"
+NLLSModel = "0.1, 0.2"
 OptimizationVariableInterface = "0.3"
 SecondOrderOptimization = "0.2"
 Static = "0.8.7, 1"
