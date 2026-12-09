@@ -1,6 +1,6 @@
 name = "VisualGeometryOptimization"
 uuid = "69c13e0b-7fe7-492d-975b-4112821fd6ea"
-version = "2.0.0"
+version = "2.0.1"
 authors = ["Oliver Woodford"]
 
 [deps]
@@ -16,9 +16,9 @@ VisualGeometryDatasets = "962a53e2-84f2-440b-bfbc-4e96ec28357f"
 [compat]
 ForwardDiff = "0.10, 1"
 LinearAlgebra = "1.10"
-NLLSModel = "0.1"
+NLLSModel = "0.2.2"
 OptimizationVariableInterface = "0.3"
-SecondOrderOptimization = "0.2"
+SecondOrderOptimization = "0.3"
 Static = "0.8.7, 1"
 StaticArrays = "1"
 VisualGeometryDatasets = "0.3"
