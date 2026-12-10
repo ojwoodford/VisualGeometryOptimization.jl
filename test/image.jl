@@ -1,0 +1,60 @@
+using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, ImageCore
+
+@testset "image.jl" begin
+    # Test pixel to image transformations
+    halfimsz = SA[640.0, 480.0]
+    x = SVector(7.0/11., 2.0/3.) .* (0.3 * halfimsz)
+    imscale = ImageScale(halfimsz)
+    y = pixel2image(imscale, x)
+    @test image2pixel(imscale, y) ≈ x
+    # Test warping of the weight matrix
+    y_, W = pixel2image(imscale, x, @SMatrix [1. 0.; 0. 1.])
+    @test y_ == y
+    @test W ≈ ForwardDiff.jacobian(x -> image2pixel(imscale, x), y)
+
+    # Test image pyramid generation
+    impyr = ImagePyramid(Image(testimage("cameraman.tif"), 0.0, 0.0, 1.0))
+    @test length(impyr.level) == 5
+    @test size(impyr.level[1]) == (512, 512)
+    @test size(impyr.level[5]) == (32, 32)
+
+    # Test sampling from the image: points are (x, y), x the column, pixel centres at integers
+    x = SVector(205.0, 267.0)
+    @test sample(impyr.level[1], x) == baseimage(impyr.level[1])[267, 205]
+
+    # An asymmetric image: the value is 10 * row + column
+    im = [10.0 * r + c for r in 1:4, c in 1:6]
+    image = Image(im, 0.0, 0.0, 1.0)
+    @test sample(image, SVector(5.0, 2.0)) == 25.0 # x = 5 is the column, y = 2 the row
+    @test sample(image, SVector(2.25, 3.5)) ≈ 37.25 # Bilinear between pixel centres
+    @test sample(image, [SVector(1.0, 1.0), SVector(6.0, 4.0)]) == [11.0, 46.0]
+    @test sample(image, SVector(SVector(1.0, 1.0), SVector(6.0, 4.0))) === SVector(11.0, 46.0)
+
+    # Images are float matrices; out-of-bounds samples are the fill value, with zero derivatives
+    @test sample(image, SVector(0.5, 2.0)) == 0.0 # The default fill
+    image = Image(im, 0.0, 0.0, 1.0; fill = -100)
+    @test sample(image, SVector(6.5, 2.0)) == -100.0
+    @test sample(image, SVector(3.0, 4.01)) == -100.0
+    @test sample(image, SVector(6.0, 4.0)) == 46.0 # The outer pixel centre is inside
+    @test ForwardDiff.gradient(p -> sample(image, p), SVector(7.0, 2.0)) == SVector(0.0, 0.0)
+    @test ForwardDiff.gradient(p -> sample(image, p), SVector(2.25, 3.5)) ≈ SVector(1.0, 10.0)
+    imu8 = UInt8[10 20; 30 255]
+    for (input, value) in ((imu8, 255.0), (N0f8.(imu8 ./ 255), 1.0), (Gray.(N0f8.(imu8 ./ 255)), 1.0), (Float32.(imu8), 255f0))
+        image = Image(input, 0.0, 0.0, 1.0; fill = 128)
+        @test baseimage(image) isa Matrix{typeof(value)}
+        @test sample(image, SVector(2.0, 2.0)) == value
+        @test sample(image, SVector(3.0, 2.0)) == 128
+    end
+    @test baseimage(Image(RGB{N0f8}.([RGB(1, 1, 1) RGB(0, 0, 0); RGB(0, 0, 0) RGB(1, 1, 1)]), 0.0, 0.0, 1.0)) ≈ [1.0 0.0; 0.0 1.0]
+    # The pyramid's scaling matches 2 x 2 averaging: a point samples the same at every level of a bilinear image
+    im = [3.0 + 0.5 * c - 0.25 * r + 0.01 * r * c for r in 1:64, c in 1:96]
+    impyr = ImagePyramid(Image(im, 2.0, -1.0, 1.5))
+    @test length(impyr.level) == 2
+    for x in (SVector(10.3, 20.7), SVector(5.2, 15.2), SVector(30.0, 3.1))
+        @test sample(impyr.level[2], x) ≈ sample(impyr.level[1], x)
+    end
+    @test image2pixel(halfsize(ImageScale(2.0, -1.0, 1.5)), SVector(10.0, 20.0)) ≈ image2pixel(ImageScale(2.0, -1.0, 1.5), SVector(10.0, 20.0)) ./ 2 .+ 0.25
+
+    # The pyramid keeps the fill value
+    @test sample(halfsize(Image(rand(8, 8), 0.0, 0.0, 1.0; fill = -100)), SVector(0.0, 1.0)) == -100.0
+end

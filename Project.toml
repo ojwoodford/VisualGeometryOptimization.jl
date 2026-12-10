@@ -1,10 +1,14 @@
 name = "VisualGeometryOptimization"
 uuid = "69c13e0b-7fe7-492d-975b-4112821fd6ea"
-version = "2.0.1"
+version = "3.0.0"
 authors = ["Oliver Woodford"]
 
 [deps]
+FastNorm = "9ae3a7d3-f420-46c0-9803-30469fdd2dd1"
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
+ImageTransformations = "02fcd773-0e25-5acc-982a-7f6622650795"
+Images = "916415d5-f1e6-5110-898d-aaa5f9f070e0"
+Interpolations = "a98d9a8b-a2ab-59e6-89dd-64a1c18fca59"
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 NLLSModel = "b7e28c5a-4e6f-4d8b-9a1c-5d3e2f1a0b9c"
 OptimizationVariableInterface = "f1c3d78e-8b2a-4c9d-9e4f-4a7b6c0d3e17"
@@ -14,12 +18,16 @@ StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
 VisualGeometryDatasets = "962a53e2-84f2-440b-bfbc-4e96ec28357f"
 
 [compat]
+FastNorm = "0.3.2"
 ForwardDiff = "0.10, 1"
+ImageTransformations = "0.10.2"
+Images = "0.26.2"
+Interpolations = "0.16.1"
 LinearAlgebra = "1.10"
 NLLSModel = "0.2.2"
 OptimizationVariableInterface = "0.3"
 SecondOrderOptimization = "0.3"
 Static = "0.8.7, 1"
 StaticArrays = "1"
-VisualGeometryDatasets = "0.3"
+VisualGeometryDatasets = "0.3, 0.4"
 julia = "1.10"

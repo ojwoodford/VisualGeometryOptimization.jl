@@ -1,13 +1,4 @@
-using VisualGeometryOptimization, NLLSModel, SecondOrderOptimization
+using VisualGeometryOptimization, NLLSModel
 
-problem = loadBALproblem("problem-16-22106")
-options = OptimizationOptions(; reldcost=1.0e-6, maxiters=100)
-NLLSModel.robustkernel(::VisualGeometryOptimization.BALResidual) = HuberKernel(3.)
-
-function myfun(problem, options)
-    result = optimize!(problem, options; callback=printoutcallback)
-    display(result)
-    return nothing
-end
-
-myfun(problem, options)
+NLLSModel.robustkernel(::VisualGeometryOptimization.BALResidual) = Huber2oKernel(2.)
+optimizeBALproblem("problem-16-22106");

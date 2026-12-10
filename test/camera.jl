@@ -16,20 +16,8 @@ function testcamera(cam, x)
 end
 
 @testset "camera.jl" begin
-    halfimsz = SA[640, 480]
-    x = SVector(7.0/11., 2.0/3.)
-    xi = x .* (0.3 * halfimsz)
-
-    # Test pixel to image transformations
-    y = pixel2image(halfimsz, xi)
-    @test image2pixel(halfimsz, y) ≈ xi
-
-    # Test warping of the weight matrix
-    y_, W = pixel2image(halfimsz, xi, @SMatrix [1. 0.; 0. 1.])
-    @test y_ == y
-    @test W ≈ ForwardDiff.jacobian(x -> image2pixel(halfimsz, x), y)
-
     # Test cameras
+    x = SVector(7.0/11., 2.0/3.)
     f = SVector(11.0/13., 17.0/13.)
     c = SVector(3.0/5., 5.0/7.) * 0.05
     testcamera(SimpleCamera(f[1]), x)

@@ -1,0 +1,94 @@
+# ImageScale is a structure that contains the offset and scale of an image
+struct ImageScale{T<:Real}
+    offset::SVector{2, T}
+    scale::T
+    invscale::T
+    ImageScale(offset::SVector{2, T}, scale::T) where T = new{T}(offset, scale, 1 / scale)
+end
+ImageScale(xoff::T, yoff::T, scale::T) where T = ImageScale(SVector(xoff, yoff), scale)
+ImageScale(offset::SVector{2, T}) where T = ImageScale(offset, offset[1])
+
+# The scale of an image halved by 2 x 2 averaging: with 1-based pixel centres, the fine pixel coordinate p maps to the
+# coarse one p / 2 + 1 / 4 (as MATLAB's directAlignHierarchical.m)
+halfsize(imscale::ImageScale{T}) where T = ImageScale(imscale.offset .* T(0.5) .+ T(0.25), imscale.scale * T(0.5))
+
+# Pixel to scale-invariant image coordinate conversion
+image2pixel(imscale, x) = x .* imscale.scale .+ imscale.offset
+pixel2image(imscale, x) = (x .- imscale.offset) .* imscale.invscale
+pixel2image(imscale, x, W) = ((x .- imscale.offset) .* imscale.invscale, W .* imscale.scale)
+
+"""
+    Image(im::AbstractMatrix, imscale::ImageScale; fill = 0)
+    Image(im::AbstractMatrix, xoff, yoff, scale; fill = 0)
+
+An image to sample ([`sample`](@ref)), with the `ImageScale` that maps image coordinates to its pixel coordinates.
+
+`im` is converted once to a plain float matrix: a matrix of `AbstractFloat`s keeps its element type; any other real
+(`UInt8`, `N0f8`, ...) or gray (`Gray{N0f8}`, ...) element becomes `Float64`, with its numeric value (so a `UInt8` image is
+on a 0–255 scale and an `N0f8` image on a 0–1 scale); a color image is converted to gray first. A sample outside the
+image (beyond the outer pixel centres) is `fill`, as are its derivatives zero.
+"""
+struct Image{TI<:AbstractInterpolation, TS}
+    iminterpolator::TI
+    imscale::ImageScale{TS}
+    Image(iminterpolator::TI, imscale::ImageScale{TS}) where {TI <: AbstractInterpolation, TS} = new{TI, TS}(iminterpolator, imscale)
+end
+function Image(im::AbstractMatrix, imscale::ImageScale{TS}; fill::Real = 0) where TS
+    A = floatimage(im)
+    return Image(extrapolate(interpolate(A, BSpline(Linear())), convert(eltype(A), fill)), imscale)
+end
+Image(im::AbstractMatrix, xoff, yoff, scale; fill::Real = 0) = Image(im, ImageScale(xoff, yoff, scale); fill)
+Base.size(im::Image) = Base.size(im.iminterpolator)
+
+# Conversion of an image to a plain float matrix, done once when an Image is built
+floatimage(im::AbstractMatrix{<:AbstractFloat}) = Matrix(im)
+floatimage(im::AbstractMatrix{<:Real}) = Matrix{Float64}(im)
+floatimage(im::AbstractMatrix{<:AbstractGray}) = floatimage(gray.(im))
+floatimage(im::AbstractMatrix{<:Colorant}) = floatimage(Gray.(im))
+
+# The value of a sample outside the image
+fillvalue(image::Image) = image.iminterpolator.fillvalue
+
+"""
+    sample(image::Image, p::SVector{2})
+    sample(image::Image, points)
+
+Sample `image` at the point `p`, or at each of `points` (an `SVector` or a `Vector` of `SVector{2}`s), by bilinear
+interpolation.
+
+Points are `(x, y)`: `x` is the column and `y` the row of the image matrix, so `p` samples `im[y, x]`. Pixel coordinates are
+1-based, with the centre of pixel `im[r, c]` at `(c, r)`; a point is first mapped from image to pixel coordinates by the
+image's `ImageScale` ([`image2pixel`](@ref)). This is the convention of the edgelets ([`extract_edgelets`](@ref)), the
+warps and VisualGeometryDatasets.
+"""
+function sample end
+
+# Sample: convert to pixel coordinates, then call the interpolator, which is indexed (row, column)
+sample(iminterpolator::AbstractInterpolation, pixcoords::SVector{2, T}) where T <: Real = iminterpolator(pixcoords[2], pixcoords[1])
+sample(image::Image, imcoords::SVector{2, T}) where T <: Real = sample(image.iminterpolator, image2pixel(image.imscale, imcoords))
+sample(image::Image, imcoords::Vector{SVector{2, T}}) where T <: Real = [sample(image, imcoord) for imcoord in imcoords]
+sample(image::Image, imcoords::SVector{N, SVector{2, T}}) where {N, T <: Real} = SVector(ntuple(i -> sample(image, imcoords[i]), Val(N)))
+
+# Downsample the image by a factor of 2
+baseimage(image::Image) = image.iminterpolator.itp.coefs
+halfsize(image::Image) = Image(imresize(baseimage(image), ratio=0.5), halfsize(image.imscale); fill = fillvalue(image))
+
+# Structure for storing an image pyramid
+struct ImagePyramid{TI, TS}
+    level::Vector{Image{TI, TS}}
+    function ImagePyramid(image::Image{TI, TS}) where {TI, TS}
+        # Compute the number of levels
+        nlevels = max(Int(floor(log2(min(size(image)...)) - 4)), 1)
+        # Construct the levels
+        level = Vector{Image{TI, TS}}(undef, nlevels)
+        level[1] = image
+        for i in 2:nlevels
+            # Downsample the image
+            image = halfsize(image)
+            # Store in the vector
+            level[i] = image
+        end
+        # Return the image pyramid
+        return new{TI, TS}(level)
+    end
+end
