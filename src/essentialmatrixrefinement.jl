@@ -23,7 +23,7 @@ end
 ndeps(::EpipolarResidualPair) = static(1) # Residual depends on 1 variable
 nres(::EpipolarResidualPair) = static(2) # Residual vector has length 2 
 varindices(::EpipolarResidualPair) = 1
-getvars(::EpipolarResidualPair, vars::AbstractVector) = (vars[@inbounds(1)]::PairwisePose{Float64},)
+vartypes(::Type{EpipolarResidualPair}) = Tuple{PairwisePose{Float64}}
 Base.eltype(::EpipolarResidualPair) = Float64
 
 function computeresidual(res::EpipolarResidualPair, pose::PairwisePose)

@@ -76,6 +76,7 @@ Point3D(x::T, y::T, z::T) where T = Point3D{T}(SVector{3, T}(x, y, z))
 Point3D() = Point3D{Float64}()
 Point3D{T}() where T = Point3D{T}(SVector{3, T}(0, 0, 0))
 nvars(::Point3D) = static(3)
+iseliminable(::Type{<:Point3D}) = static(true) # Landmarks can be eliminated (Schur complement) or projected out (VarPro)
 update(var::Point3D, updatevec, start=1) = Point3D(var.v + SVector(updatevec[start], updatevec[start+1], updatevec[start+2]))
 @inline getvec(x::Point3D) = x.v
 @inline getind(x::Point3D, ind) = x.v[ind]

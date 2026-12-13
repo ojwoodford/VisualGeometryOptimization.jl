@@ -22,11 +22,16 @@ function computeauc(errors::Vector, threshold)
     return 0.5 * sum(diff(errors) .* (recall[1:end-1] .+ recall[2:end]))
 end
 
+# The variables a cost depends on, in the order of its varindices, each asserted to the type its vartypes declares
+costvariables(cost, variables::AbstractVector) = costvariables(cost, variables, vartypes(typeof(cost)))
+costvariables(cost, variables::AbstractVector, ::Type{VT}) where VT <: Tuple =
+    ntuple(i -> variables[varindices(cost)[i]]::fieldtype(VT, i), Val(fieldcount(VT)))
+
 function computeerrors(residuals, variables)
     # Compute all the errors
     errors = Vector{Float64}(undef, length(residuals))
     for (ind, res) in enumerate(residuals)
-        errors[ind] = norm(computeresidual(res, getvars(res, variables)...))
+        errors[ind] = norm(computeresidual(res, costvariables(res, variables)...))
     end
     return errors
 end

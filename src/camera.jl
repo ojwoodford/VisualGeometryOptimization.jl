@@ -92,7 +92,7 @@ function ideal2distorted(lens::BarrelDistortion, x)
     return x * z
 end
 
-struct LensDistortResidual{T} <: AbstractResidual
+struct LensDistortResidual{T, L} <: AbstractResidual # L is the type of the lens variable
     rlinear::T
     rdistort::T
 end
@@ -100,16 +100,17 @@ ndeps(::LensDistortResidual) = static(1) # The residual depends on one variable
 nres(::LensDistortResidual) = 1 # The residual vector has length one
 varindices(::LensDistortResidual) = SVector(1)
 computeresidual(residual::LensDistortResidual, lens::EULensDistortion) = SVector(residual.rdistort - ideal2distorted(lens, residual.rlinear))
-getvars(::LensDistortResidual{T}, vars::Vector{LT}) where {T, LT} = (vars[1]::LT,)
+vartypes(::Type{<:LensDistortResidual{T, L}}) where {T, L} = Tuple{L}
 Base.eltype(::LensDistortResidual{T}) where T = T
 
 function convertlens(tolens, fromlens, halfimsz)
     # Create an optimization problem to convert the lens distortion
     @assert eltype(tolens)<:AbstractFloat
-    problem = Model(typeof(tolens), LensDistortResidual{eltype(tolens)})
+    R = LensDistortResidual{eltype(tolens), typeof(tolens)}
+    problem = Model(typeof(tolens), R)
     addvariable!(problem, tolens)
     for x in LinRange(0., convert(Float64, halfimsz), 100)
-        addcost!(problem, LensDistortResidual(x, ideal2distorted(fromlens, x)))
+        addcost!(problem, R(x, ideal2distorted(fromlens, x)))
     end
     # Optimize
     optimize!(problem)
