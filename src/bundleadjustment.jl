@@ -66,17 +66,18 @@ end
 
 # Function to optimize a BAL problem
 optimizeBALproblem(name::String; kwargs...) = optimizeBAproblem(loadBALproblem(name); kwargs...)
-# `reduction` is passed to NLLSModel's `optimize!`: `:auto` (the default) eliminates the landmarks by the Schur complement,
-# `:project` optimizes using Variable Projection (the landmarks are re-solved to convergence at every point the optimizer
-# evaluates, so the optimizer sees the cameras only), and `:none` optimizes all the variables jointly.
+# `reduction` and `eliminate` are passed to NLLSModel's `optimize!`. `eliminate` selects the variables to reduce out of
+# the linear system, by default the landmarks (`Point3D`). `reduction = :auto` (the default) eliminates them by the Schur
+# complement, `:project` optimizes using Variable Projection (the landmarks are re-solved to convergence at every point
+# the optimizer evaluates, so the optimizer sees the cameras only), and `:none` optimizes all the variables jointly.
 # The keywords in `options` go only to the `OptimizationOptions` constructor, whose keywords are spelled out, so a misspelt
 # or stale one is an error there
-function optimizeBAproblem(problem::Model; unfixed=nothing, reduction=:auto, projrestype=first(keys(problem.costs)), aucthresh=2.0, options...)
+function optimizeBAproblem(problem::Model; unfixed=nothing, reduction=:auto, eliminate=Point3D, projrestype=first(keys(problem.costs)), aucthresh=2.0, options...)
     # Compute the starting AUC
     startauc = computeauc(problem, aucthresh, projrestype)
     println("   Start AUC: ", startauc)
     # Optimize the cost
-    result = optimize!(problem, OptimizationOptions(; reldcost=1.0e-6, options...); unfixed, reduction, callback=printoutcallback)
+    result = optimize!(problem, OptimizationOptions(; reldcost=1.0e-6, options...); unfixed, reduction, eliminate, callback=printoutcallback)
     # Compute the final AUC
     endauc = computeauc(problem, aucthresh, projrestype)
     println("   Final AUC: ", endauc)

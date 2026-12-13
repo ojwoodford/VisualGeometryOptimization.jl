@@ -13,7 +13,7 @@ export computeauc # Error metric computation
 using StaticArrays, LinearAlgebra, Static
 using ForwardDiff: ForwardDiff
 using VisualGeometryDatasets: loadbaldataset, loadransac2020twoview
-import OptimizationVariableInterface: nvars, update, iseliminable
+import OptimizationVariableInterface: nvars, update
 using OptimizationVariableInterface: ZeroToInfScalar, ZeroToOneScalar
 import NLLSModel: ndeps, nres, varindices, vartypes, computeresidual, computeresjac, generatemeasurement
 using NLLSModel: Model, AbstractResidual, SimpleError2, addvariable!, addcost!
