@@ -6,7 +6,7 @@
 # For each, records the final cost, the number of iterations and the total optimization time (wall clock of `optimize!`,
 # after a short warm-up run so that compilation is not counted).
 #
-# Usage (from the package environment, with NLLSModel >= 0.3.2):
+# Usage (from the package environment, with NLLSModel >= 0.3.1):
 #   julia --project -t auto examples/ba_schur_vs_varpro.jl [output.md]
 # or, in the REPL, `include` this file without ARGS set and call `compare_bal_problems(...)` yourself.
 
