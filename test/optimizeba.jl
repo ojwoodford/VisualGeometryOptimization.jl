@@ -49,7 +49,7 @@ end
     # The hand-written Jacobian for both variables matches ForwardDiff's, and is computed without allocating.
     # The variables are perturbed so that the residual is not zero, which a relative comparison could not check.
     res = first(problem.costs[VisualGeometryOptimization.BALResidual{Float64}])
-    im, point = getvars(res, problem.variables)
+    im, point = VisualGeometryOptimization.costvariables(res, problem.variables)
     im = update(im, vcat(randn(SVector{6, Float64}) * 0.01, zeros(SVector{3, Float64})))
     point = update(point, randn(SVector{3, Float64}) * 0.1)
     r, jac = computeresjac(static(3), res, im, point)
@@ -70,6 +70,12 @@ end
     # The model's cost is recomputed after the run, so it differs from bestcost by rounding (here at the 1e-23 level)
     @test isapprox(cost(problem), result.bestcost; rtol=1e-6, atol=1e-18)
     @test result.bestcost < 1.e-10
+
+    # Optimize problem using Variable Projection (the landmarks are re-solved at every evaluated point)
+    problem = perturb_bal_problem(problem, 0.1, 0.01)
+    problem, result, aucs = optimizeBAproblem(problem; reduction=:project)
+    @test result.bestcost < 1.e-10
+    @test isapprox(cost(problem), result.bestcost; rtol=1e-6, atol=1e-18)
 
     # Generate & optimize a sparse problem
     problem = create_bal_problem(10, 50, 0.3)
