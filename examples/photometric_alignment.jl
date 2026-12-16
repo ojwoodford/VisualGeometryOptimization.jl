@@ -109,8 +109,8 @@ corners to the target corners.
   a patch; or `:edgelets`, up to `nedgelets` sparse edgelet patches (16 points across an edge) in the source region.
 
 The optimizer is SecondOrderOptimization's dogleg, for at most `maxiters` iterations. With `display = true` the
-source (with its region) and the target (with the start region dashed and the current one solid) are shown, and the
-target region redrawn after each iteration that does not raise the cost (`pause` seconds apart).
+source (with its region) and the target (with the start region dashed and the current one solid) are shown in GR's
+window, and the target region redrawn after each iteration that does not raise the cost (`pause` seconds apart).
 
 Returns a named tuple: `warp`, the optimized `HomographyWarp` (scaled so that `warp.mat[3, 3] == 1`); `start`, the
 start; `costs`, the cost of each accepted iterate, starting with the start's; `warps`, the warp of each; `npatches`;
@@ -153,13 +153,14 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
     fig = nothing
     if display
         ps = grayplot(source; title = "Source: $(length(patches)) $(features === :blocks ? "$blocksize × $blocksize blocks" : "edgelets")")
-        centres = reduce(hcat, (vec(sum(P; dims = 2)) / size(P, 2) for P in patches))
+        centres = [sum(P[d, :]) / size(P, 2) for d in 1:2, P in patches]
         scatter!(ps, centres[1, :], centres[2, :]; markersize = 1.5, markerstrokewidth = 0, color = :yellow)
         plot!(ps, boundary(Cs)...; color = :cyan, linewidth = 2)
         pt = grayplot(target; title = "Target: start")
         plot!(pt, boundary(Ct)...; color = :red, linestyle = :dash, linewidth = 1.5)
         plot!(pt, boundary(Ct)...; color = :lime, linewidth = 2)
         fig = plot(ps, pt; layout = (1, 2), size = (1400, 560))
+        GR.emergencyclosegks() # Draw in GR's own window: an editor's plot pane takes seconds a frame (VS Code's SVG)
     end
     function draw(iteration, warp, c)
         isnothing(fig) && return
@@ -167,7 +168,8 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
         fig[2][3][:x] = x
         fig[2][3][:y] = y
         title!(fig[2], iteration == 0 ? "Target: start" : "Target: iteration $iteration, cost $(round(c; sigdigits = 5))")
-        display && (Plots.display(fig); pause > 0 && sleep(pause))
+        showwindow(fig)
+        pause > 0 && sleep(pause)
         return
     end
     draw(0, start, NaN)
@@ -207,17 +209,24 @@ the four points clicked on it, as a `2 × 4` matrix of `(x, y)`. Click the corne
 function pickcorners(image::AbstractMatrix, title::AbstractString)
     gr()
     p = grayplot(image; title, size = (1000, 780))
+    # Plots sets GR's workstation window to the unit square shrunk to the plot's aspect ratio, (0, 1) × (0, h / w) here,
+    # while the locator gives the click as a fraction of the window's width and height
+    w, h = p[:size]
+    sx, sy = w > h ? (1.0, h / w) : (w / h, 1.0)
     C = zeros(2, 0)
     GR.emergencyclosegks() # Whatever output GR had open (a file for a plot pane), so that the window opens
     for k in 1:4
         title!(p, "$title: click corner $k of 4")
         showwindow(p) # Leaves GR's transformation that of the image's axes, which converts the click to (x, y)
-        x, y = GR.ndctowc(waitforclick()...)
+        u, v = waitforclick()
+        x, y = GR.ndctowc(u * sx, v * sy)
         C = hcat(C, [x, y])
         i = k == 4 ? [1:4; 1] : (1:k)
         plot!(p, C[1, i], C[2, i]; color = :lime, linewidth = 2, markershape = :circle, markersize = 4)
     end
     showwindow(p)
+    sleep(0.5)
+    GR.emergencyclosegks() # Close the window, so that later plots go to the usual display (an editor's plot pane)
     return C
 end
 
