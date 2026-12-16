@@ -1,5 +1,9 @@
 using VisualGeometryOptimization, NLLSModel, SecondOrderOptimization, OptimizationVariableInterface, StaticArrays, Static, ForwardDiff, LinearAlgebra, Test
 
+# Bytes allocated by a call, after warm-up. A function at file scope, specialized on the function and every argument
+# (F, N): as a closure in the testset, with plain varargs, Julia 1.10 calls `f` dynamically and boxes its result
+allocations(f::F, args::Vararg{Any, N}) where {F, N} = (f(args...); @allocated f(args...))
+
 @testset "photometric.jl" begin
     # A smooth image on a 0-255 scale, and a generic warp
     im = [128 + 60 * sin(c / 7) * cos(r / 5) + 30 * sin((r + c) / 11) for r in 1:120, c in 1:160]
@@ -13,8 +17,6 @@ using VisualGeometryOptimization, NLLSModel, SecondOrderOptimization, Optimizati
         h = [1e-4, 1e-4, 2e-6, 2e-6, 2e-6, 2e-6, 3e-8, 3e-8]
         return hcat([(copy(computeresidual(res, update(warp, h .* (1:8 .== j)))) - copy(computeresidual(res, update(warp, -h .* (1:8 .== j))))) / (2 * h[j]) for j in 1:8]...)
     end
-    # Bytes allocated by a call, after warm-up
-    allocations(f, args...) = (f(args...); @allocated f(args...))
 
     for (name, points) in (("static", dense_patches(region, static(6))[11]), ("edgelet", edgelet_patch(SVector(70.2, 50.6), SVector(0.6, 0.8))), ("dynamic", dense_patches(region)))
         @testset "$name" begin

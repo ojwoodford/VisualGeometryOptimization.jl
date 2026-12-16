@@ -1,5 +1,9 @@
 using VisualGeometryOptimization, OptimizationVariableInterface, Static, StaticArrays, LinearAlgebra, Test
 
+# Bytes allocated by transform, after warm-up: measured inside a function, so the testset's variables (untyped on Julia
+# 1.10) do not make the call dynamic and box its result
+transformallocations(H, x) = (transform(H, x); @allocated transform(H, x))
+
 @testset "warp.jl" begin
     # Test projective warp definition
     warp = HomographyWarp()
@@ -34,8 +38,8 @@ using VisualGeometryOptimization, OptimizationVariableInterface, Static, StaticA
 
     # transform allocates nothing
     transform(H, coords); transform(H, coords[:, 1])
-    @test (@allocated transform(H, coords)) == 0
-    @test (@allocated transform(H, SVector(1.0, 3.0))) == 0
+    @test transformallocations(H, coords) == 0
+    @test transformallocations(H, SVector(1.0, 3.0)) == 0
 
     # The four-point homography: maps each corner of a region to its perturbed position
     X = SMatrix{2, 4}(101.0, 201.0, 101.0, 250.0, 150.0, 250.0, 150.0, 201.0)
