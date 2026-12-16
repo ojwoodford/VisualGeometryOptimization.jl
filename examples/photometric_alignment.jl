@@ -2,7 +2,7 @@
 # source image onto the same surface in a target image, optimized so that the two regions' pixels match.
 #
 #   alignregion(source, target, sourcecorners, targetcorners; ...) aligns one region and draws the target region's
-#       boundary after every iteration of the optimizer.
+#       boundary as each pyramid level is optimized.
 #   align_graffiti2(; ...) picks two images of one graffiti2 scene at random, lets you click the four corners of a region
 #       in each, aligns them and compares the result with the dataset's ground truth homography.
 #
@@ -116,8 +116,7 @@ const TRACKEROPTIONS = OptimizationOptions(; iterator = :dogleg, maxiters = 100,
 """
     result = alignregion(source, target, sourcecorners, targetcorners; cost = :ncc, kernel = NoRobust(),
                          features = :blocks, blocksize = 6, nedgelets = 300, jacobian = ESMJacobian(),
-                         options = TRACKEROPTIONS,
-                         display = true, pause = 0.0)
+                         options = TRACKEROPTIONS, display = true)
 
 Optimize the homography from the `source` image to the `target` image (gray matrices, intensities 0 to 255) so that
 the region of the target bounded by the four `targetcorners` (a `2 × 4` matrix of points `(x, y)`, x the column,
@@ -146,20 +145,24 @@ coarse levels with no patches are skipped. Each level is optimized by SecondOrde
 
 With `display = true`, at the start of each level, the source and the target at that level's resolution are shown in
 GR's window: the source with its region and the level's patches' points, the target with the start's region (dashed)
-and the current one, whose corners are moved after each iteration that does not raise the cost (`pause` seconds apart);
-and the two regions resampled on one grid and overlaid, the source green and the target (at the current warp) magenta,
-each with its gain and bias normalized (zero mean, unit standard deviation), updated with the corners. Where the regions match, the overlay is gray.
+and the current one, whose corners are moved to the level's result when its optimization ends; and the two regions
+resampled on one grid and overlaid, the source green and the target (at the current warp) magenta, each with its gain
+and bias normalized (zero mean, unit standard deviation), updated with the corners. Where the regions match, the
+overlay is gray.
+
+NCC levels are optimized by VGO's `PatchAlignment` and `align!`, whose solve is precompiled for each level's warp type
+(with 6 × 6 blocks or edgelets, the ESM or forward Jacobian and no kernel), so a first run compiles little. SSD, other
+kernels and other block sizes are compiled on first use.
 
 Returns a named tuple: `warp`, the optimized `HomographyWarp` (scaled so that `warp.mat[3, 3] == 1`); `start`, the
 start; `levels`, for each level optimized, coarsest first, a named tuple of its `level`, `warptype`, `npatches`,
-`iterations`, `startcost` and `cost`; `warps`, the warp after each accepted iteration, in order; and `figure`, the plot
+`iterations`, `startcost` and `cost`; `warps`, the start and the warp after each level, in order; and `figure`, the plot
 of the finest level (`nothing` without `display`).
 """
 function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorners::AbstractMatrix, targetcorners::AbstractMatrix;
                      cost::Symbol = :ncc, kernel = NoRobust(), features::Symbol = :blocks, blocksize::Integer = 6,
                      nedgelets::Integer = 300, jacobian = ESMJacobian(),
-                     options::OptimizationOptions = TRACKEROPTIONS,
-                     display::Bool = true, pause::Real = 0.0)
+                     options::OptimizationOptions = TRACKEROPTIONS, display::Bool = true)
     size(sourcecorners) == size(targetcorners) == (2, 4) || throw(DimensionMismatch("the corners must be 2 × 4 matrices"))
     cost in (:ncc, :ssd) || throw(ArgumentError("cost must be :ncc or :ssd"))
     features in (:blocks, :edgelets) || throw(ArgumentError("features must be :blocks or :edgelets"))
@@ -231,41 +234,42 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
         fig[][2][3][:y] = y
         fig[][3][1][:z] = Plots.Surface(overlay(l, warp))
         showwindow(fig[])
-        pause > 0 && sleep(pause)
         return
     end
     display && GR.emergencyclosegks() # Draw in GR's own window: an editor's plot pane takes seconds a frame (VS Code's SVG)
 
-    # Optimize each level, coarsest first, from the warp of the level above
+    # Optimize each level, coarsest first, from the warp of the level above. The drawing is called through inference
+    # barriers, so that Plots is compiled only when it draws: inferring it with this function took about 18 s
     warps = [start]
     levels = []
     for l in nlevels:-1:1
         isempty(patches[l]) && continue
         W = LEVELWARPS[l]
-        display && figure(l, warps[end])
-        accepted(warp) = (push!(warps, warp); display && draw(l, warp))
-        r = alignlevel(W(warps[end].mat), spyramid[l], tpyramid[l], patches[l], cost, kernel, jacobian, options, accepted)
-        push!(levels, (; level = l, warptype = W, npatches = length(patches[l]), r...))
+        display && Base.inferencebarrier(figure)(l, warps[end])
+        r = alignlevel(W(warps[end].mat), spyramid[l], tpyramid[l], patches[l], cost, kernel, jacobian, options)
+        push!(warps, HomographyWarp(r.warp.mat))
+        display && Base.inferencebarrier(draw)(l, warps[end])
+        push!(levels, (; level = l, warptype = W, npatches = length(patches[l]), r.iterations, r.startcost, r.cost))
     end
     H = warps[end].mat
     return (; warp = HomographyWarp(H / H[3, 3]), start, levels, warps, figure = fig[])
 end
 
-# Optimize a warp on one level, calling `accepted(warp)` (with the warp as a homography) after each iteration that does
-# not raise the cost. A function barrier: the residuals' type depends on the level's warp and patches
-function alignlevel(warp::W, source::Image, target::Image, patches::Vector, cost::Symbol, kernel, jacobian, options, accepted) where W
-    residuals = cost === :ncc ? [NCCPatchResidual(source, P, target, 1; warp, kernel, jacobian) for P in patches] :
-                                [SSDPatchResidual(source, P, target; warp, kernel) for P in patches]
+# Optimize a warp on one level: NCC by VGO's PatchAlignment (precompiled), SSD by a model of the residuals above. A
+# function barrier: the residuals' type depends on the level's warp and patches. The SSD solve is called through an
+# inference barrier, so that it is compiled only when used: inferred with the NCC one, it took about 18 s of the first run
+function alignlevel(warp::W, source::Image, target::Image, patches::Vector, cost::Symbol, kernel, jacobian, options) where W
+    cost === :ssd && return Base.inferencebarrier(alignssd)(warp, source, target, patches, kernel, options)
+    r = align!(PatchAlignment(source, target, patches; warp, kernel, jacobian, options), warp)
+    return (; r.warp, r.iterations, r.startcost, r.cost)
+end
+function alignssd(warp::W, source::Image, target::Image, patches::Vector, kernel, options) where W
+    residuals = [SSDPatchResidual(source, P, target; warp, kernel) for P in patches]
     model = Model(W, eltype(residuals))
     addvariable!(model, warp)
     foreach(r -> addcost!(model, r), residuals)
-    # The callback sees the trial warp and its cost, which the optimizer accepts if no higher than the best so far
-    callback = function (c, trial, data, iteratedata)
-        c <= data.bestcost && accepted(HomographyWarp(trial.mat))
-        return c, 0
-    end
-    result = optimize!(model, options; callback, numthreads = static(1))
-    return (; iterations = result.niterations, startcost = result.startcost, cost = result.bestcost)
+    result = optimize!(model, options; numthreads = static(1))
+    return (; warp = model.variables[1], iterations = result.niterations, startcost = result.startcost, cost = result.bestcost)
 end
 
 ######## The graffiti2 example ########
@@ -335,8 +339,7 @@ end
 """
     result = align_graffiti2(; scene = nothing, images = nothing, sourcecorners = nothing, targetcorners = nothing,
                              seed = nothing, cost = :ncc, kernel = NoRobust(), features = :blocks, blocksize = 6,
-                             nedgelets = 300, jacobian = ESMJacobian(), options = TRACKEROPTIONS, display = true,
-                             pause = 0.0)
+                             nedgelets = 300, jacobian = ESMJacobian(), options = TRACKEROPTIONS, display = true)
 
 Align a region between two images of one scene of VisualGeometryDatasets' graffiti2 dataset (downloaded on first use),
 with [`alignregion`](@ref), whose keywords these are. The scene (1 to 7) and the pair of images (source first, two of
@@ -351,9 +354,7 @@ for the start). A converged alignment is usually within a pixel.
 function align_graffiti2(; scene::Union{Nothing, Integer} = nothing, images = nothing, sourcecorners = nothing, targetcorners = nothing,
                          seed::Union{Nothing, Integer} = nothing, cost::Symbol = :ncc, kernel = NoRobust(), features::Symbol = :blocks,
                          blocksize::Integer = 6, nedgelets::Integer = 300, jacobian = ESMJacobian(),
-                         options::OptimizationOptions = TRACKEROPTIONS,
-                         display::Bool = true,
-                         pause::Real = 0.0)
+                         options::OptimizationOptions = TRACKEROPTIONS, display::Bool = true)
     rng = isnothing(seed) ? Random.default_rng() : Xoshiro(seed)
     scenes = loadimagealignimages("graffiti2")
     sc = something(scene, rand(rng, eachindex(scenes)))
@@ -364,7 +365,7 @@ function align_graffiti2(; scene::Union{Nothing, Integer} = nothing, images = no
     Cs = isnothing(sourcecorners) ? pickcorners(source, "Source (scene $sc, image $s)") : sourcecorners
     Ct = isnothing(targetcorners) ? pickcorners(target, "Target (scene $sc, image $t)") : targetcorners
 
-    r = alignregion(source, target, Cs, Ct; cost, kernel, features, blocksize, nedgelets, jacobian, options, display, pause)
+    r = alignregion(source, target, Cs, Ct; cost, kernel, features, blocksize, nedgelets, jacobian, options, display)
 
     # Compare with the ground truth
     G = HomographyWarp(SMatrix{3, 3, Float64}(scenes[sc].H[s, t]))
