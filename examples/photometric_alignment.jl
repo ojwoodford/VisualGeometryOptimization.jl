@@ -10,8 +10,12 @@
 #   julia> include("examples/photometric_alignment.jl")
 #   julia> align_graffiti2()                                 # NCC, 6 × 6 blocks, no robustifier
 #   julia> align_graffiti2(cost = :ssd, kernel = GemanMcclureKernel(0.5), features = :edgelets)
-# It needs, besides this package: VisualGeometryDatasets, NLLSModel, SecondOrderOptimization, StaticArrays, Static,
-# OptimizationVariableInterface, ForwardDiff, FileIO, ImageCore, Plots and GR.
+# The script activates the examples' environment (examples/Project.toml, which develops this package from its folder)
+# and instantiates it, so it runs from any REPL, VS Code's included.
+using Pkg
+Pkg.activate(@__DIR__)
+Pkg.instantiate()
+
 using VisualGeometryOptimization, VisualGeometryDatasets, NLLSModel, SecondOrderOptimization
 using StaticArrays, Static, Random, LinearAlgebra, FileIO, ImageCore, Plots
 using ForwardDiff: ForwardDiff
