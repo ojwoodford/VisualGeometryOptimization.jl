@@ -144,14 +144,14 @@ coarse levels with no patches are skipped. Each level is optimized by SecondOrde
   than `16 nedgelets` points, `nedgelets` edgelet patches (16 points across an edge, the strongest, spread out),
   otherwise the blocks.
 
-With `display = true` the source (with its region and the finest level's patch centres) and the target (with the start
-region dashed and the current one solid) are shown in GR's window, and the target region's corners moved after each
-iteration that does not raise the cost (`pause` seconds apart).
+With `display = true`, at the start of each level, the source and the target at that level's resolution are shown in
+GR's window: the source with its region and the level's patches' points, the target with the start's region (dashed)
+and the current one, whose corners are moved after each iteration that does not raise the cost (`pause` seconds apart).
 
 Returns a named tuple: `warp`, the optimized `HomographyWarp` (scaled so that `warp.mat[3, 3] == 1`); `start`, the
 start; `levels`, for each level optimized, coarsest first, a named tuple of its `level`, `warptype`, `npatches`,
 `iterations`, `startcost` and `cost`; `warps`, the warp after each accepted iteration, in order; and `figure`, the plot
-(`nothing` without `display`).
+of the finest level (`nothing` without `display`).
 """
 function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorners::AbstractMatrix, targetcorners::AbstractMatrix;
                      cost::Symbol = :ncc, kernel = NoRobust(), features::Symbol = :blocks, blocksize::Integer = 6,
@@ -180,30 +180,32 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
     isempty(patches[1]) && throw(ArgumentError("no patches in the source region"))
     start = HomographyWarp(fourpointhomography(Cs, Ct))
 
-    # The figure: the source, with its region and the finest level's patch centres; the target, with the start's region
-    # and the current one, whose corners `draw` moves
-    fig = nothing
-    if display
-        ps = grayplot(source; title = "Source")
-        centres = [sum(P[d, :]) / size(P, 2) for d in 1:2, P in patches[1]]
-        scatter!(ps, centres[1, :], centres[2, :]; markersize = 1.5, markerstrokewidth = 0, color = :yellow)
-        plot!(ps, boundary(Cs)...; color = :cyan, linewidth = 2)
-        pt = grayplot(target; title = "Target")
-        plot!(pt, boundary(Ct)...; color = :red, linestyle = :dash, linewidth = 1.5)
-        plot!(pt, boundary(Ct)...; color = :lime, linewidth = 2)
-        fig = plot(ps, pt; layout = (1, 2), size = (1400, 560))
-        GR.emergencyclosegks() # Draw in GR's own window: an editor's plot pane takes seconds a frame (VS Code's SVG)
+    # The figure of a level, drawn when its optimization starts: the source and the target at that level's resolution, in
+    # its pixel coordinates; on the source, the region and the level's patches' points; on the target, the start's region
+    # (dashed) and the current one, whose corners `draw` moves
+    fig = Ref{Any}(nothing)
+    topixels(l, X) = X .* spyramid[l].imscale.scale .+ spyramid[l].imscale.offset # As image2pixel, for each column
+    function figure(l, warp)
+        ps = grayplot(baseimage(spyramid[l]); title = "Source, level $l: $(length(patches[l])) patches")
+        X = topixels(l, reduce(hcat, patches[l]))
+        scatter!(ps, X[1, :], X[2, :]; markersize = 1, markerstrokewidth = 0, color = :yellow)
+        plot!(ps, boundary(topixels(l, Cs))...; color = :cyan, linewidth = 2)
+        pt = grayplot(baseimage(tpyramid[l]); title = "Target, level $l: $(nameof(LEVELWARPS[l]))")
+        plot!(pt, boundary(topixels(l, Ct))...; color = :red, linestyle = :dash, linewidth = 1.5)
+        plot!(pt, boundary(topixels(l, mapcorners(warp, Cs)))...; color = :lime, linewidth = 2)
+        fig[] = plot(ps, pt; layout = (1, 2), size = (1400, 560))
+        showwindow(fig[])
+        return
     end
-    function draw(warp) # Moves the four corners of the current region
-        isnothing(fig) && return
-        x, y = boundary(mapcorners(warp, Cs))
-        fig[2][3][:x] = x
-        fig[2][3][:y] = y
-        showwindow(fig)
+    function draw(l, warp) # Moves the four corners of the current region
+        x, y = boundary(topixels(l, mapcorners(warp, Cs)))
+        fig[][2][3][:x] = x
+        fig[][2][3][:y] = y
+        showwindow(fig[])
         pause > 0 && sleep(pause)
         return
     end
-    draw(start)
+    display && GR.emergencyclosegks() # Draw in GR's own window: an editor's plot pane takes seconds a frame (VS Code's SVG)
 
     # Optimize each level, coarsest first, from the warp of the level above
     warps = [start]
@@ -211,11 +213,13 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
     for l in nlevels:-1:1
         isempty(patches[l]) && continue
         W = LEVELWARPS[l]
-        r = alignlevel(W(warps[end].mat), spyramid[l], tpyramid[l], patches[l], cost, kernel, jacobian, options, warp -> (push!(warps, warp); draw(warp)))
+        display && figure(l, warps[end])
+        accepted(warp) = (push!(warps, warp); display && draw(l, warp))
+        r = alignlevel(W(warps[end].mat), spyramid[l], tpyramid[l], patches[l], cost, kernel, jacobian, options, accepted)
         push!(levels, (; level = l, warptype = W, npatches = length(patches[l]), r...))
     end
     H = warps[end].mat
-    return (; warp = HomographyWarp(H / H[3, 3]), start, levels, warps, figure = fig)
+    return (; warp = HomographyWarp(H / H[3, 3]), start, levels, warps, figure = fig[])
 end
 
 # Optimize a warp on one level, calling `accepted(warp)` (with the warp as a homography) after each iteration that does
