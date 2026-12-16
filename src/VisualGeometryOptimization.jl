@@ -27,6 +27,7 @@ using OptimizationVariableInterface: ZeroToInfScalar, ZeroToOneScalar
 import NLLSModel: ndeps, nres, varindices, vartypes, computeresidual, computeresjac, generatemeasurement, robustkernel
 using NLLSModel: Model, ModelWorkspace, AbstractResidual, SimpleError2, NoRobust, addvariable!, addcost!
 using SecondOrderOptimization: OptimizationOptions, optimize!, printoutcallback
+using PrecompileTools: @setup_workload, @compile_workload
 
 include("utils.jl")
 include("autodiff.jl")
@@ -40,4 +41,5 @@ include("photometric.jl")
 include("align.jl")
 include("bundleadjustment.jl")
 include("essentialmatrixrefinement.jl")
+include("precompile.jl")
 end
