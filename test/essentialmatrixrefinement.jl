@@ -70,7 +70,8 @@ end
     @test ndeps(res) == 1
     @test nres(res) == 2
     @test eltype(res) == Float64
-    @test getvars(res, problem.variables) == (pose,)
+    @test vartypes(typeof(res)) == Tuple{VisualGeometryOptimization.PairwisePose{Float64}}
+    @test VisualGeometryOptimization.costvariables(res, problem.variables) == (pose,)
     # Exact correspondences have zero error
     @test all(r -> maximum(abs, computeresidual(r, pose)) < 1.e-9, residuals)
     # The errors equal the pixel distances from the epipolar lines, computed using the fundamental matrix

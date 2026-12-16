@@ -24,7 +24,8 @@ using VisualGeometryOptimization, NLLSModel, SecondOrderOptimization, Optimizati
             @test (nres(res) isa StaticInt) == (points isa StaticMatrix)
             @test ndeps(res) == static(1)
             @test varindices(res) == SVector(1)
-            @test getvars(res, [W]) == (W,)
+            @test vartypes(typeof(res)) == Tuple{typeof(W)}
+            @test VisualGeometryOptimization.costvariables(res, [W]) == (W,)
             @test robustkernel(res) === NoRobust()
 
             # The source samples are normalized: zero mean and unit norm
@@ -102,7 +103,7 @@ using VisualGeometryOptimization, NLLSModel, SecondOrderOptimization, Optimizati
 
     # Another warp type: the variable's type and the Jacobian's width follow it
     res = NCCPatchResidual(source, dense_patches(region, static(4))[5], source, 2; warp = AffineWarp())
-    @test getvars(res, [HomographyWarp(), AffineWarp()]) == (AffineWarp(),)
+    @test VisualGeometryOptimization.costvariables(res, [HomographyWarp(), AffineWarp()]) == (AffineWarp(),)
     A = update(AffineWarp(), [0.5, 0.2, 0.01, 0.02, -0.01, 0.01])
     r, J = computeresjac(static(1), res, A)
     @test size(J) == (16, 6)

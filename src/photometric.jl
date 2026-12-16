@@ -106,7 +106,7 @@ ndeps(::NCCPatchResidual) = static(1)
 nres(::NCCPatchResidual{C, W, <:StaticMatrix{2, N}}) where {C, W, N} = static(N)
 nres(res::DynamicNCCPatchResidual) = length(res.source)
 varindices(res::NCCPatchResidual) = SVector(res.varind)
-getvars(res::NCCPatchResidual{C, W}, vars::AbstractVector) where {C, W} = (vars[res.varind]::W,)
+vartypes(::Type{<:NCCPatchResidual{C, W}}) where {C, W} = Tuple{W}
 robustkernel(res::NCCPatchResidual) = res.kernel
 Base.eltype(::NCCPatchResidual) = Float64
 

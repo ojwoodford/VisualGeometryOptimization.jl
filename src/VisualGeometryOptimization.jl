@@ -24,7 +24,7 @@ using FastNorm: mean0norm1!!
 using VisualGeometryDatasets: loadbaldataset, loadransac2020twoview
 import OptimizationVariableInterface: nvars, update
 using OptimizationVariableInterface: ZeroToInfScalar, ZeroToOneScalar
-import NLLSModel: ndeps, nres, varindices, getvars, computeresidual, computeresjac, generatemeasurement, robustkernel
+import NLLSModel: ndeps, nres, varindices, vartypes, computeresidual, computeresjac, generatemeasurement, robustkernel
 using NLLSModel: Model, ModelWorkspace, AbstractResidual, SimpleError2, NoRobust, addvariable!, addcost!
 using SecondOrderOptimization: OptimizationOptions, optimize!, printoutcallback
 

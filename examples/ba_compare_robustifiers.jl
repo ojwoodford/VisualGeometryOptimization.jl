@@ -19,7 +19,7 @@ auc1 = computeauc(problem, 2.0, BALResidual{Float64})
 #    example's earlier version, which refitted the kernel inside the optimizer's callback.
 const kernel = Ref(ContaminatedGaussian(1.0, 100.0, 0.1, static(2)))
 NLLSModel.robustkernel(::BALResidual) = kernel[]
-squarederrors(problem) = [sum(abs2, computeresidual(res, getvars(res, problem.variables)...)) for res in problem.costs[BALResidual{Float64}]]
+squarederrors(problem) = [sum(abs2, computeresidual(res, VisualGeometryOptimization.costvariables(res, problem.variables)...)) for res in problem.costs[BALResidual{Float64}]]
 
 problem = deepcopy(startproblem)
 inneroptions = OptimizationOptions(; reldcost=1.0e-6, maxiters=5)
