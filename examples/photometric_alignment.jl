@@ -89,7 +89,7 @@ grayplot(image; kwargs...) = plot(Gray.(clamp.(image ./ 255, 0, 1)); legend = fa
 """
     result = alignregion(source, target, sourcecorners, targetcorners; cost = :ncc, kernel = NoRobust(),
                          features = :blocks, blocksize = 6, nedgelets = 300, maxiters = 100, display = true,
-                         pause = 0.0, gif = nothing)
+                         pause = 0.0)
 
 Optimize the homography from the `source` image to the `target` image (gray matrices, intensities 0 to 255) so that
 the region of the target bounded by the four `targetcorners` (a `2 × 4` matrix of points `(x, y)`, x the column,
@@ -106,17 +106,15 @@ corners to the target corners.
 
 The optimizer is SecondOrderOptimization's dogleg, for at most `maxiters` iterations. With `display = true` the
 source (with its region) and the target (with the start region dashed and the current one solid) are shown, and the
-target region redrawn after each iteration that does not raise the cost (`pause` seconds apart). With `gif` a file
-path, the frames are also saved there as an animated GIF.
+target region redrawn after each iteration that does not raise the cost (`pause` seconds apart).
 
 Returns a named tuple: `warp`, the optimized `HomographyWarp` (scaled so that `warp.mat[3, 3] == 1`); `start`, the
 start; `costs`, the cost of each accepted iterate, starting with the start's; `warps`, the warp of each; `npatches`;
-`result`, SecondOrderOptimization's result; and `figure`, the plot (`nothing` without `display` or `gif`).
+`result`, SecondOrderOptimization's result; and `figure`, the plot (`nothing` without `display`).
 """
 function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorners::AbstractMatrix, targetcorners::AbstractMatrix;
                      cost::Symbol = :ncc, kernel = NoRobust(), features::Symbol = :blocks, blocksize::Integer = 6,
-                     nedgelets::Integer = 300, maxiters::Integer = 100, display::Bool = true, pause::Real = 0.0,
-                     gif::Union{Nothing, AbstractString} = nothing)
+                     nedgelets::Integer = 300, maxiters::Integer = 100, display::Bool = true, pause::Real = 0.0)
     size(sourcecorners) == size(targetcorners) == (2, 4) || throw(DimensionMismatch("the corners must be 2 × 4 matrices"))
     cost in (:ncc, :ssd) || throw(ArgumentError("cost must be :ncc or :ssd"))
     features in (:blocks, :edgelets) || throw(ArgumentError("features must be :blocks or :edgelets"))
@@ -149,7 +147,7 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
     # The figure: the source, with its region and the patches' centres; the target, with the start's region and the
     # current one, which the callback moves
     fig = nothing
-    if display || !isnothing(gif)
+    if display
         ps = grayplot(source; title = "Source: $(length(patches)) $(features === :blocks ? "$blocksize × $blocksize blocks" : "edgelets")")
         centres = reduce(hcat, (vec(sum(P; dims = 2)) / size(P, 2) for P in patches))
         scatter!(ps, centres[1, :], centres[2, :]; markersize = 1.5, markerstrokewidth = 0, color = :yellow)
@@ -159,7 +157,6 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
         plot!(pt, boundary(Ct)...; color = :lime, linewidth = 2)
         fig = plot(ps, pt; layout = (1, 2), size = (1400, 560))
     end
-    anim = isnothing(gif) ? nothing : Animation()
     function draw(iteration, warp, c)
         isnothing(fig) && return
         x, y = boundary(mapcorners(warp, Cs))
@@ -167,7 +164,6 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
         fig[2][3][:y] = y
         title!(fig[2], iteration == 0 ? "Target: start" : "Target: iteration $iteration, cost $(round(c; sigdigits = 5))")
         display && (Plots.display(fig); pause > 0 && sleep(pause))
-        isnothing(anim) || frame(anim, fig)
         return
     end
     draw(0, start, NaN)
@@ -189,7 +185,6 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
     result = optimize!(model, options; callback, numthreads = static(1))
     isempty(costs) && push!(costs, result.startcost)
     warp = toimage(model.variables[1])
-    isnothing(anim) || Plots.gif(anim, gif; fps = 5)
     return (; warp, start, costs, warps, npatches = length(patches), result, figure = fig)
 end
 
@@ -238,7 +233,7 @@ end
 """
     result = align_graffiti2(; scene = nothing, images = nothing, sourcecorners = nothing, targetcorners = nothing,
                              seed = nothing, cost = :ncc, kernel = NoRobust(), features = :blocks, blocksize = 6,
-                             nedgelets = 300, maxiters = 100, display = true, pause = 0.0, gif = nothing)
+                             nedgelets = 300, maxiters = 100, display = true, pause = 0.0)
 
 Align a region between two images of one scene of VisualGeometryDatasets' graffiti2 dataset (downloaded on first use),
 with [`alignregion`](@ref), whose keywords these are. The scene (1 to 7) and the pair of images (source first, two of
@@ -253,7 +248,7 @@ for the start). A converged alignment is usually within a pixel.
 function align_graffiti2(; scene::Union{Nothing, Integer} = nothing, images = nothing, sourcecorners = nothing, targetcorners = nothing,
                          seed::Union{Nothing, Integer} = nothing, cost::Symbol = :ncc, kernel = NoRobust(), features::Symbol = :blocks,
                          blocksize::Integer = 6, nedgelets::Integer = 300, maxiters::Integer = 100, display::Bool = true,
-                         pause::Real = 0.0, gif::Union{Nothing, AbstractString} = nothing)
+                         pause::Real = 0.0)
     rng = isnothing(seed) ? Random.default_rng() : Xoshiro(seed)
     scenes = loadimagealignimages("graffiti2")
     sc = something(scene, rand(rng, eachindex(scenes)))
@@ -264,7 +259,7 @@ function align_graffiti2(; scene::Union{Nothing, Integer} = nothing, images = no
     Cs = isnothing(sourcecorners) ? pickcorners(source, "Source (scene $sc, image $s)") : sourcecorners
     Ct = isnothing(targetcorners) ? pickcorners(target, "Target (scene $sc, image $t)") : targetcorners
 
-    r = alignregion(source, target, Cs, Ct; cost, kernel, features, blocksize, nedgelets, maxiters, display, pause, gif)
+    r = alignregion(source, target, Cs, Ct; cost, kernel, features, blocksize, nedgelets, maxiters, display, pause)
 
     # Compare with the ground truth
     G = HomographyWarp(SMatrix{3, 3, Float64}(scenes[sc].H[s, t]))
