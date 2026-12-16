@@ -3,14 +3,16 @@
 # - Images and pyramids, from Float64, Gray and RGB matrices; sampling; edgelets and their ordering; the sample layouts.
 # - Patch alignment for each warp type of the coarse-to-fine tracker (translation, similarity, affine, homography), with
 #   6 × 6 dense blocks and 16-point edgelets, no robust kernel, the ESM and forward Jacobians, with and without
-#   storecosts; and one whole-region (run-time-sized) patch.
+#   storecosts; with the ESM Jacobian, HuberKernel, GemanMcclureKernel and Scaled(NoRobust(), height); and one
+#   whole-region (run-time-sized) patch.
 # - Bundle adjustment of a BAL dataset (Schur elimination, variable projection and joint), and essential matrix
 #   refinement of a two-view pair, with their AUCs.
-# Other combinations (robust kernels, other patch sizes, user-defined residuals) compile on first use. Disable the
+# Other combinations (other kernels, such as the second-order ones, other patch sizes, user-defined residuals) compile on first use. Disable the
 # workload in development with Preferences:
 #     set_preferences!(VisualGeometryOptimization, "precompile_workload" => false; force = true)
 
 using VisualGeometryDatasets: VisualGeometryDatasets
+using NLLSModel: HuberKernel, GemanMcclureKernel, Scaled
 
 # A smooth image, intensities 0 to 255, shifted by s
 precompile_image(s) = [127.5 + 60 * sin(0.21 * x + s) * cos(0.17 * y) + 40 * sin(0.05 * (x + y)) for y in 1:48, x in 1:48]
@@ -74,6 +76,10 @@ end
             align!(a, W())
             align!(a, W(); storecosts = true)
             align!(PatchAlignment(source, target, edgelets; warp = W(), jacobian = ESMJacobian(), maxiters = 2), W())
+            # Robust kernels (first order, as their plain constructors give), with the ESM Jacobian
+            for kernel in (HuberKernel(0.5), GemanMcclureKernel(0.5), Scaled(NoRobust(), 2.0)), P in (blocks, edgelets)
+                align!(PatchAlignment(source, target, P; warp = W(), jacobian = ESMJacobian(), kernel, maxiters = 2), W())
+            end
         end
         align(source, target, region, HomographyWarp(); jacobian = ESMJacobian(), maxiters = 2)
 
