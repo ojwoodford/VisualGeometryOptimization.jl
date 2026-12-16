@@ -148,7 +148,7 @@ With `display = true`, at the start of each level, the source and the target at 
 GR's window: the source with its region and the level's patches' points, the target with the start's region (dashed)
 and the current one, whose corners are moved after each iteration that does not raise the cost (`pause` seconds apart);
 and the two regions resampled on one grid and overlaid, the source green and the target (at the current warp) magenta,
-each scaled to its range, updated with the corners. Where the regions match, the overlay is gray.
+each with its gain and bias normalized (zero mean, unit standard deviation), updated with the corners. Where the regions match, the overlay is gray.
 
 Returns a named tuple: `warp`, the optimized `HomographyWarp` (scaled so that `warp.mat[3, 3] == 1`); `start`, the
 start; `levels`, for each level optimized, coarsest first, a named tuple of its `level`, `warptype`, `npatches`,
@@ -189,7 +189,7 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
     topixels(l, X) = X .* spyramid[l].imscale.scale .+ spyramid[l].imscale.offset # As image2pixel, for each column
     # The overlay: the source's region resampled on a grid of about its size at the level, by the homography from the unit
     # square to the region's corners, and the target at the same points mapped by the current warp; the source green,
-    # the target magenta, each scaled to its range, so that the regions match where the overlay is gray
+    # the target magenta, each with its gain and bias normalized, so that the regions match where the overlay is gray
     grid = Ref{Matrix{SVector{2, Float64}}}()
     sourcegrid = Ref{Matrix{Float64}}()
     function regiongrid(l)
@@ -200,7 +200,12 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
         S = HomographyWarp(fourpointhomography([0.0 1 1 0; 0 0 1 1], Cs))
         return [transform(S, SVector((j - 0.5) / w, (i - 0.5) / h)) for i in 1:h, j in 1:w]
     end
-    stretch(A) = (A .- minimum(A)) ./ max(maximum(A) - minimum(A), eps())
+    # Gain and bias normalized: zero mean and unit standard deviation, shown with ±2 standard deviations as 0 to 1
+    function stretch(A)
+        m = sum(A) / length(A)
+        sd = sqrt(sum(abs2, A .- m) / length(A))
+        return clamp.(0.5 .+ (A .- m) ./ (4 * max(sd, eps())), 0, 1)
+    end
     function overlay(l, warp)
         t = stretch([sample(tpyramid[l], transform(warp, x)) for x in grid[]])
         return RGB.(t, sourcegrid[], t)
