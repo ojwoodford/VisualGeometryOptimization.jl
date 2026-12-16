@@ -88,7 +88,9 @@ end
 # The region's boundary, closed, as x and y vectors for plotting
 boundary(C::AbstractMatrix) = C[1, [1:end; 1]], C[2, [1:end; 1]]
 mapcorners(H, C::AbstractMatrix) = reduce(hcat, (transform(H, SVector(C[1, i], C[2, i])) for i in axes(C, 2)))
-grayplot(image; kwargs...) = plot(Gray.(clamp.(image ./ 255, 0, 1)); legend = false, framestyle = :none, kwargs...)
+# The image, with its axes fixed to its pixels, so that lines drawn on it never rescale it
+grayplot(image; kwargs...) = plot(Gray.(clamp.(image ./ 255, 0, 1)); legend = false, framestyle = :none,
+                                  xlims = (0.5, size(image, 2) + 0.5), ylims = (0.5, size(image, 1) + 0.5), kwargs...)
 
 """
     result = alignregion(source, target, sourcecorners, targetcorners; cost = :ncc, kernel = NoRobust(),
@@ -156,23 +158,22 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
         centres = [sum(P[d, :]) / size(P, 2) for d in 1:2, P in patches]
         scatter!(ps, centres[1, :], centres[2, :]; markersize = 1.5, markerstrokewidth = 0, color = :yellow)
         plot!(ps, boundary(Cs)...; color = :cyan, linewidth = 2)
-        pt = grayplot(target; title = "Target: start")
+        pt = grayplot(target; title = "Target")
         plot!(pt, boundary(Ct)...; color = :red, linestyle = :dash, linewidth = 1.5)
         plot!(pt, boundary(Ct)...; color = :lime, linewidth = 2)
         fig = plot(ps, pt; layout = (1, 2), size = (1400, 560))
         GR.emergencyclosegks() # Draw in GR's own window: an editor's plot pane takes seconds a frame (VS Code's SVG)
     end
-    function draw(iteration, warp, c)
+    function draw(warp) # Moves the four corners of the current region
         isnothing(fig) && return
         x, y = boundary(mapcorners(warp, Cs))
         fig[2][3][:x] = x
         fig[2][3][:y] = y
-        title!(fig[2], iteration == 0 ? "Target: start" : "Target: iteration $iteration, cost $(round(c; sigdigits = 5))")
         showwindow(fig)
         pause > 0 && sleep(pause)
         return
     end
-    draw(0, start, NaN)
+    draw(start)
 
     # Optimize, showing each accepted iterate: the callback sees the trial warp and its cost, which the optimizer
     # accepts if the cost is no higher than the best so far
@@ -183,7 +184,7 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
             isempty(costs) && push!(costs, data.startcost)
             push!(costs, c)
             push!(warps, toimage(trial))
-            draw(data.iternum, warps[end], c)
+            draw(warps[end])
         end
         return c, 0
     end
@@ -208,23 +209,24 @@ the four points clicked on it, as a `2 × 4` matrix of `(x, y)`. Click the corne
 """
 function pickcorners(image::AbstractMatrix, title::AbstractString)
     gr()
-    p = grayplot(image; title, size = (1000, 780))
+    p = grayplot(image; title = "$title: click the 4 corners", size = (1000, 780))
     # Plots sets GR's workstation window to the unit square shrunk to the plot's aspect ratio, (0, 1) × (0, h / w) here,
     # while the locator gives the click as a fraction of the window's width and height
     w, h = p[:size]
     sx, sy = w > h ? (1.0, h / w) : (w / h, 1.0)
+    p = plot!(p, Float64[], Float64[]; color = :lime, linewidth = 2, markershape = :circle, markersize = 4) # The corners
     C = zeros(2, 0)
     GR.emergencyclosegks() # Whatever output GR had open (a file for a plot pane), so that the window opens
+    showwindow(p) # Leaves GR's transformation that of the image's axes, which converts a click to (x, y)
     for k in 1:4
-        title!(p, "$title: click corner $k of 4")
-        showwindow(p) # Leaves GR's transformation that of the image's axes, which converts the click to (x, y)
         u, v = waitforclick()
         x, y = GR.ndctowc(u * sx, v * sy)
         C = hcat(C, [x, y])
         i = k == 4 ? [1:4; 1] : (1:k)
-        plot!(p, C[1, i], C[2, i]; color = :lime, linewidth = 2, markershape = :circle, markersize = 4)
+        p[1][2][:x] = C[1, i]
+        p[1][2][:y] = C[2, i]
+        showwindow(p)
     end
-    showwindow(p)
     sleep(0.5)
     GR.emergencyclosegks() # Close the window, so that later plots go to the usual display (an editor's plot pane)
     return C
