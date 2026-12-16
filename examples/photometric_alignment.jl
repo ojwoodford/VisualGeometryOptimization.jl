@@ -6,7 +6,7 @@
 #   align_graffiti2(; ...) picks two images of one graffiti2 scene at random, lets you click the four corners of a region
 #       in each, aligns them and compares the result with the dataset's ground truth homography.
 #
-# Run it in a REPL, with the GR backend's interactive window (the default on a desktop):
+# Run it in a REPL or VS Code. The corners are clicked in GR's own window, which opens for it:
 #   julia> include("examples/photometric_alignment.jl")
 #   julia> align_graffiti2()                                 # NCC, 6 × 6 blocks, no robustifier
 #   julia> align_graffiti2(cost = :ssd, kernel = GemanMcclureKernel(0.5), features = :edgelets)
@@ -200,24 +200,29 @@ grayimage(file) = [0.299 * 255 * Float64(red(p)) + 0.587 * 255 * Float64(green(p
 """
     corners = pickcorners(image, title)
 
-Show `image` and return the four points clicked on it (in the GR backend's interactive window), as a `2 × 4` matrix
-of `(x, y)`. Click the corners in order around the region (clockwise or anticlockwise).
+Show `image` in GR's own window (not an editor's plot pane, such as VS Code's, which cannot report clicks) and return
+the four points clicked on it, as a `2 × 4` matrix of `(x, y)`. Click the corners in order around the region
+(clockwise or anticlockwise).
 """
 function pickcorners(image::AbstractMatrix, title::AbstractString)
     gr()
     p = grayplot(image; title, size = (1000, 780))
     C = zeros(2, 0)
+    GR.emergencyclosegks() # Whatever output GR had open (a file for a plot pane), so that the window opens
     for k in 1:4
         title!(p, "$title: click corner $k of 4")
-        display(p) # Leaves GR's transformation that of the image's axes, which converts the click to (x, y)
+        showwindow(p) # Leaves GR's transformation that of the image's axes, which converts the click to (x, y)
         x, y = GR.ndctowc(waitforclick()...)
         C = hcat(C, [x, y])
         i = k == 4 ? [1:4; 1] : (1:k)
         plot!(p, C[1, i], C[2, i]; color = :lime, linewidth = 2, markershape = :circle, markersize = 4)
     end
-    display(p)
+    showwindow(p)
     return C
 end
+
+# Draw a plot in GR's interactive window (gksqt), whatever display an editor has pushed
+showwindow(p) = withenv(() -> gui(p), "GKSwstype" => "gksqt")
 
 # Wait for a mouse button to be pressed and released in GR's window, and return where it was pressed (normalized device
 # coordinates)
