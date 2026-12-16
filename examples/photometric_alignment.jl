@@ -110,10 +110,13 @@ grayplot(image; kwargs...) = plot(Gray.(clamp.(image ./ 255, 0, 1)); legend = fa
 
 # The warp optimized at each pyramid level, finest first, as the LSNCC paper's video tracker (run_sequence.m)
 const LEVELWARPS = (HomographyWarp, HomographyWarp, AffineWarp, ShiftRotateScaleWarp, TranslationWarp)
+# The optimizer options of each level, by default: the dogleg with MATLAB's directAlign stopping parameters [100 1e-4 1e-6 3]
+const TRACKEROPTIONS = OptimizationOptions(; iterator = :dogleg, maxiters = 100, reldcost = 1e-4, dstep = 1e-6, maxstall = 3)
 
 """
     result = alignregion(source, target, sourcecorners, targetcorners; cost = :ncc, kernel = NoRobust(),
                          features = :blocks, blocksize = 6, nedgelets = 300, jacobian = ESMJacobian(),
+                         options = TRACKEROPTIONS,
                          display = true, pause = 0.0)
 
 Optimize the homography from the `source` image to the `target` image (gray matrices, intensities 0 to 255) so that
@@ -126,8 +129,9 @@ The optimization is coarse to fine, as the per-frame alignment of the video trac
 (VGO's `ImagePyramid`), it optimizes a translation on the coarsest level, then a similarity, an affine warp, and a
 homography on the two finest, each level starting from the warp of the one above. Each level's patches are extracted
 from that level of the source, in the region, and the patches with a point outside that level's image dropped; the
-coarse levels with no patches are skipped. Each level's optimization is SecondOrderOptimization's dogleg with MATLAB's
-stopping parameters `[100 1e-4 1e-6 3]` (as VGO's `PatchAlignment`). Samples outside an image are 128, as the tracker's.
+coarse levels with no patches are skipped. Each level is optimized by SecondOrderOptimization with `options` (an
+`OptimizationOptions`); the default is the dogleg with MATLAB's stopping parameters `[100 1e-4 1e-6 3]` (as VGO's
+`PatchAlignment`). Samples outside an image are 128, as the tracker's.
 
 - `cost`: `:ncc` (normalized cross-correlation, VGO's `NCCPatchResidual` with the given `jacobian`, invariant to an
   affine change of intensity in each patch) or `:ssd` (the sum of squared differences of intensities; forward
@@ -151,7 +155,9 @@ start; `levels`, for each level optimized, coarsest first, a named tuple of its 
 """
 function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorners::AbstractMatrix, targetcorners::AbstractMatrix;
                      cost::Symbol = :ncc, kernel = NoRobust(), features::Symbol = :blocks, blocksize::Integer = 6,
-                     nedgelets::Integer = 300, jacobian = ESMJacobian(), display::Bool = true, pause::Real = 0.0)
+                     nedgelets::Integer = 300, jacobian = ESMJacobian(),
+                     options::OptimizationOptions = TRACKEROPTIONS,
+                     display::Bool = true, pause::Real = 0.0)
     size(sourcecorners) == size(targetcorners) == (2, 4) || throw(DimensionMismatch("the corners must be 2 × 4 matrices"))
     cost in (:ncc, :ssd) || throw(ArgumentError("cost must be :ncc or :ssd"))
     features in (:blocks, :edgelets) || throw(ArgumentError("features must be :blocks or :edgelets"))
@@ -205,7 +211,7 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
     for l in nlevels:-1:1
         isempty(patches[l]) && continue
         W = LEVELWARPS[l]
-        r = alignlevel(W(warps[end].mat), spyramid[l], tpyramid[l], patches[l], cost, kernel, jacobian, warp -> (push!(warps, warp); draw(warp)))
+        r = alignlevel(W(warps[end].mat), spyramid[l], tpyramid[l], patches[l], cost, kernel, jacobian, options, warp -> (push!(warps, warp); draw(warp)))
         push!(levels, (; level = l, warptype = W, npatches = length(patches[l]), r...))
     end
     H = warps[end].mat
@@ -214,7 +220,7 @@ end
 
 # Optimize a warp on one level, calling `accepted(warp)` (with the warp as a homography) after each iteration that does
 # not raise the cost. A function barrier: the residuals' type depends on the level's warp and patches
-function alignlevel(warp::W, source::Image, target::Image, patches::Vector, cost::Symbol, kernel, jacobian, accepted) where W
+function alignlevel(warp::W, source::Image, target::Image, patches::Vector, cost::Symbol, kernel, jacobian, options, accepted) where W
     residuals = cost === :ncc ? [NCCPatchResidual(source, P, target, 1; warp, kernel, jacobian) for P in patches] :
                                 [SSDPatchResidual(source, P, target; warp, kernel) for P in patches]
     model = Model(W, eltype(residuals))
@@ -225,7 +231,6 @@ function alignlevel(warp::W, source::Image, target::Image, patches::Vector, cost
         c <= data.bestcost && accepted(HomographyWarp(trial.mat))
         return c, 0
     end
-    options = OptimizationOptions(; iterator = :dogleg, maxiters = 100, reldcost = 1e-4, dstep = 1e-6, maxstall = 3)
     result = optimize!(model, options; callback, numthreads = static(1))
     return (; iterations = result.niterations, startcost = result.startcost, cost = result.bestcost)
 end
@@ -297,7 +302,8 @@ end
 """
     result = align_graffiti2(; scene = nothing, images = nothing, sourcecorners = nothing, targetcorners = nothing,
                              seed = nothing, cost = :ncc, kernel = NoRobust(), features = :blocks, blocksize = 6,
-                             nedgelets = 300, jacobian = ESMJacobian(), display = true, pause = 0.0)
+                             nedgelets = 300, jacobian = ESMJacobian(), options = TRACKEROPTIONS, display = true,
+                             pause = 0.0)
 
 Align a region between two images of one scene of VisualGeometryDatasets' graffiti2 dataset (downloaded on first use),
 with [`alignregion`](@ref), whose keywords these are. The scene (1 to 7) and the pair of images (source first, two of
@@ -311,7 +317,9 @@ for the start). A converged alignment is usually within a pixel.
 """
 function align_graffiti2(; scene::Union{Nothing, Integer} = nothing, images = nothing, sourcecorners = nothing, targetcorners = nothing,
                          seed::Union{Nothing, Integer} = nothing, cost::Symbol = :ncc, kernel = NoRobust(), features::Symbol = :blocks,
-                         blocksize::Integer = 6, nedgelets::Integer = 300, jacobian = ESMJacobian(), display::Bool = true,
+                         blocksize::Integer = 6, nedgelets::Integer = 300, jacobian = ESMJacobian(),
+                         options::OptimizationOptions = TRACKEROPTIONS,
+                         display::Bool = true,
                          pause::Real = 0.0)
     rng = isnothing(seed) ? Random.default_rng() : Xoshiro(seed)
     scenes = loadimagealignimages("graffiti2")
@@ -323,7 +331,7 @@ function align_graffiti2(; scene::Union{Nothing, Integer} = nothing, images = no
     Cs = isnothing(sourcecorners) ? pickcorners(source, "Source (scene $sc, image $s)") : sourcecorners
     Ct = isnothing(targetcorners) ? pickcorners(target, "Target (scene $sc, image $t)") : targetcorners
 
-    r = alignregion(source, target, Cs, Ct; cost, kernel, features, blocksize, nedgelets, jacobian, display, pause)
+    r = alignregion(source, target, Cs, Ct; cost, kernel, features, blocksize, nedgelets, jacobian, options, display, pause)
 
     # Compare with the ground truth
     G = HomographyWarp(SMatrix{3, 3, Float64}(scenes[sc].H[s, t]))
