@@ -19,7 +19,7 @@ using VisualGeometryOptimization, StaticArrays, Static, LinearAlgebra, Test
 
     for normalize in (false, true), jacobian in (ForwardJacobian(), InverseJacobian(), ESMJacobian()), patches in (dense_patches(region, static(6)), dense_patches(region))
         alignment = PatchAlignment(source, target, patches; jacobian, normalize)
-        result = align!(alignment, start)
+        result = align!(alignment, start; storecosts = true)
         @test result isa AlignmentResult{HomographyWarp{Float64}}
         @test result.warp.mat[3, 3] == 1
         @test cornererror(result.warp) < 0.05 # Bilinear sampling leaves the minimum about 0.01 to 0.02 pixels away
@@ -30,10 +30,17 @@ using VisualGeometryOptimization, StaticArrays, Static, LinearAlgebra, Test
         @test result.time > 0
         # A reused alignment gives the same result as a fresh one, whatever it was run from before
         align!(alignment, HomographyWarp())
-        again = align!(alignment, start)
-        fresh = align!(PatchAlignment(source, target, patches; jacobian, normalize), start)
+        again = align!(alignment, start; storecosts = true)
+        fresh = align!(PatchAlignment(source, target, patches; jacobian, normalize), start; storecosts = true)
         @test again.warp == result.warp == fresh.warp
         @test again.costs == result.costs == fresh.costs
+        # Without storecosts (the default) the costs are not recorded, and the result is the same, to rounding: with no
+        # callback NLLSModel accumulates a static system in values, which can round differently (1e-14 measured)
+        quiet = align!(alignment, start)
+        @test isempty(quiet.costs)
+        @test quiet.warp.mat ≈ result.warp.mat rtol = 1e-10
+        @test quiet.cost ≈ result.cost rtol = 1e-8
+        @test quiet.iterations == result.iterations
     end
 
     # align: the one-call form; a lower warp; one patch given as a matrix
@@ -45,4 +52,8 @@ using VisualGeometryOptimization, StaticArrays, Static, LinearAlgebra, Test
     @test result.warp isa TranslationWarp{Float64}
     @test result.warp.mat ≈ T atol = 0.02
     @test_throws ArgumentError PatchAlignment(source, target, SMatrix{2, 4, Float64, 8}[])
+    # The optimizer options given whole replace the stopping keywords
+    options = VisualGeometryOptimization.OptimizationOptions(; iterator = :dogleg, maxiters = 2)
+    result = align(source, target, dense_patches(region, static(6)), start; options, maxiters = 50, storecosts = true)
+    @test result.iterations <= 2 && length(result.costs) == result.iterations
 end
