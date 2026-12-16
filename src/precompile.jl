@@ -43,8 +43,10 @@ function precompile_twoviewpair()
     return VisualGeometryDatasets.TwoViewPair{Float64}("synthetic", x1, x2, zeros(12), K, K, nothing, nothing, R, t, "", "")
 end
 
+# The setup block may run at module scope (PrecompileTools on Julia 1.10), so its variables must not shadow imported
+# names: `im`, for one, is Base.im
 @setup_workload begin
-    im = precompile_image(0.0)
+    img = precompile_image(0.0)
     blocks = dense_patches(SVector(12, 12, 37, 37), static(6))
     edgelets = [edgelet_patch(SVector(x, y), SVector(cos(a), sin(a))) for (x, y, a) in ((18.0, 20.0, 0.3), (30.0, 24.0, 1.4), (24.0, 31.0, 2.6))]
     region = dense_patches(SVector(12, 12, 37, 37))
@@ -52,17 +54,17 @@ end
     twoview = precompile_twoviewpair()
     @compile_workload begin
         # Images: from the matrices image loaders give, pyramids, sampling
-        for m in (im, Gray.(N0f8.(im ./ 255)), RGB.(N0f8.(im ./ 255), N0f8.(im ./ 255), N0f8.(im ./ 255)))
+        for m in (img, Gray.(N0f8.(img ./ 255)), RGB.(N0f8.(img ./ 255), N0f8.(img ./ 255), N0f8.(img ./ 255)))
             ImagePyramid(Image(m, 0.0, 0.0, 1.0; fill = 128))
         end
-        source = ImagePyramid(Image(im, 0.0, 0.0, 1.0; fill = 128)).level[1]
+        source = ImagePyramid(Image(img, 0.0, 0.0, 1.0; fill = 128)).level[1]
         target = ImagePyramid(Image(precompile_image(0.3), 0.0, 0.0, 1.0; fill = 128)).level[1]
         sample(source, SVector(20.5, 21.5))
         sample(source, [SVector(20.5, 21.5), SVector(22.0, 23.0)])
         halfsize(source)
 
         # Features and layouts
-        X, dir, gradmag = extract_edgelets(im; mingradmag = 1, mask = trues(size(im)))
+        X, dir, gradmag = extract_edgelets(img; mingradmag = 1, mask = trues(size(img)))
         compute_order(X, log1p.(gradmag), 5)
         isempty(dir) || edgelet_patch(X[:, 1], dir[:, 1])
         dso_patch(SVector(20.3, 21.7))
