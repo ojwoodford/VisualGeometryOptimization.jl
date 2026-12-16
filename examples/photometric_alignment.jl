@@ -221,8 +221,17 @@ function pickcorners(image::AbstractMatrix, title::AbstractString)
     return C
 end
 
-# Draw a plot in GR's interactive window (gksqt), whatever display an editor has pushed
-showwindow(p) = withenv(() -> gui(p), "GKSwstype" => "gksqt")
+# Draw a plot in GR's interactive window (gksqt), whatever display an editor has pushed. In an editor (VS Code) GR does
+# not set GKS_QT, the command that starts gksqt with the path to its Qt libraries, so it is set here, as GR.init does
+function showwindow(p)
+    qt = get(ENV, "GKS_QT") do
+        libpath, gksqt = GR.GRPreferences.libpath[], GR.GRPreferences.gksqt[]
+        Sys.iswindows() ? "set PATH=$libpath & \"$gksqt\"" :
+                          "env $(Sys.isapple() ? "DYLD_FALLBACK_LIBRARY_PATH" : "LD_LIBRARY_PATH")=$libpath $gksqt"
+    end
+    withenv(() -> gui(p), "GKSwstype" => "gksqt", "GKS_QT" => qt)
+    return
+end
 
 # Wait for a mouse button to be pressed and released in GR's window, and return where it was pressed (normalized device
 # coordinates)
