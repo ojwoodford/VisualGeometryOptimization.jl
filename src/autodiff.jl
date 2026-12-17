@@ -21,9 +21,3 @@ Base.:*(u::RotMatLie{T}, r::AbstractMatrix) where T = SMatrix{3, 3, T, 9}(T(r[1,
                                                                           T(r[1,2], du(u.y)*r[3,2]-du(u.z)*r[2,2]), T(r[2,2], du(u.z)*r[1,2]-du(u.x)*r[3,2]), T(r[3,2], du(u.x)*r[2,2]-du(u.y)*r[1,2]),
                                                                           T(r[1,3], du(u.y)*r[3,3]-du(u.z)*r[2,3]), T(r[2,3], du(u.z)*r[1,3]-du(u.x)*r[3,3]), T(r[3,3], du(u.x)*r[2,3]-du(u.y)*r[1,3]))
 
-# # Image sampling
-# function sample(iminterpolator::AbstractInterpolation, pixcoords::SVector{2, T}) where T <: ForwardDiff.Dual
-#     val = iminterpolator(value(pixcoords[1]), value(pixcoords[2]))
-#     grad = gradient(iminterpolator, value(pixcoords[1]), value(pixcoords[2]))
-#     return 
-# end
