@@ -7,28 +7,16 @@ The outcome of an alignment ([`align!`](@ref)), with fields:
 - `warp`: the final warp (the best found), from source to target image coordinates, of the type the alignment was set up
   with, its matrix scaled so that `warp.mat[3, 3] == 1`.
 - `startcost`, `cost`: the cost at the start and at `warp`.
-- `costs`: with `storecosts = true` ([`align!`](@ref)), the cost of each iteration's trial step, in order (steps that
-  raised the cost included), after `startcost`; otherwise empty.
 - `iterations`: the number of iterations.
-- `time`: the wall-clock time of the optimization, in seconds.
 - `termination`: SecondOrderOptimization's termination flags (`OptimizationResult`'s `termination`).
 """
 struct AlignmentResult{W}
     warp::W
     startcost::Float64
     cost::Float64
-    costs::Vector{Float64}
     iterations::Int
-    time::Float64
     termination::Int
 end
-
-# The optimizer's callback with `storecosts = true`: stores the cost of each trial step. Otherwise the optimizer is given
-# `nullcallback`. Both have fixed types, so the solve precompiled for them (src/precompile.jl) serves every caller
-struct StoreCosts
-    costs::Vector{Float64}
-end
-(s::StoreCosts)(cost, unusedargs...) = (push!(s.costs, cost); (cost, 0))
 
 """
     PatchAlignment(source::Image, target::Image, patches; warp = HomographyWarp(), jacobian = ForwardJacobian(),
@@ -59,7 +47,6 @@ struct PatchAlignment{W, M, WS, O}
     model::M
     workspace::WS
     options::O
-    callback::StoreCosts
     pretransform::SMatrix{3, 3, Float64, 9} # T: image to optimization coordinates
 end
 function PatchAlignment(source::Image, target::Image, patches::AbstractVector{<:AbstractMatrix}; warp = HomographyWarp(),
@@ -79,7 +66,7 @@ function PatchAlignment(source::Image, target::Image, patches::AbstractVector{<:
         addcost!(model, r)
     end
     workspace = ModelWorkspace(model, options; numthreads = static(1))
-    return PatchAlignment{typeof(warp), typeof(model), typeof(workspace), typeof(options)}(model, workspace, options, StoreCosts(Float64[]), T)
+    return PatchAlignment{typeof(warp), typeof(model), typeof(workspace), typeof(options)}(model, workspace, options, T)
 end
 PatchAlignment(source::Image, target::Image, patch::AbstractMatrix; kwargs...) = PatchAlignment(source, target, [patch]; kwargs...)
 
@@ -99,35 +86,28 @@ transformpoints(T, p::AbstractMatrix) = T[SOneTo(2), SOneTo(2)] * p .+ T[SOneTo(
 rescaled(image::Image, s, c) = Image(image.iminterpolator, ImageScale(image2pixel(image.imscale, c), s * image.imscale.scale))
 
 """
-    result = align!(alignment::PatchAlignment, warp; storecosts = false)
+    result = align!(alignment::PatchAlignment, warp)
 
 Optimize the warp of `alignment` from the start `warp` (of its warp type, from source to target image coordinates), and
 return an [`AlignmentResult`](@ref). The alignment's model and workspace are reused, so after the first call this
-builds nothing. With `storecosts = true` the result's `costs` holds the cost of every iteration's trial step; otherwise
-it is empty and the optimizer is given no callback.
+builds nothing. The optimizer is given no callback (SecondOrderOptimization's `nullcallback`), so the solve
+precompiled for each warp type (src/precompile.jl) serves every caller.
 """
-function align!(alignment::PatchAlignment{W}, warp::W; storecosts::Bool = false) where W
+function align!(alignment::PatchAlignment{W}, warp::W) where W
     T = alignment.pretransform
     model = alignment.model
     model.variables[1] = W(T * warp.mat * inv(T))
-    empty!(alignment.callback.costs)
-    t = time_ns()
-    # Two calls, each with a callback of a fixed type (precompiled), rather than one with a callback of either type
-    result = storecosts ?
-        optimize!(model, alignment.options; numthreads = static(1), workspace = alignment.workspace, callback = alignment.callback) :
-        optimize!(model, alignment.options; numthreads = static(1), workspace = alignment.workspace)
-    t = (time_ns() - t) * 1e-9
+    result = optimize!(model, alignment.options; numthreads = static(1), workspace = alignment.workspace)
     H = inv(T) * model.variables[1].mat * T
-    return AlignmentResult(W(H / H[3, 3]), result.startcost, result.bestcost, copy(alignment.callback.costs), result.niterations, t, result.termination)
+    return AlignmentResult(W(H / H[3, 3]), result.startcost, result.bestcost, result.niterations, result.termination)
 end
 
 """
     result = align(source::Image, target::Image, patches, warp; kwargs...)
 
 Align `patches` of the `source` image to the `target` image from the start `warp`: `align!(PatchAlignment(source,
-target, patches; warp, kwargs...), warp; storecosts)`. See [`PatchAlignment`](@ref) for the keywords and [`AlignmentResult`](@ref)
+target, patches; warp, kwargs...), warp)`. See [`PatchAlignment`](@ref) for the keywords and [`AlignmentResult`](@ref)
 for the result. To align the same patches from several starts, build the `PatchAlignment` once and call
 [`align!`](@ref).
 """
-align(source::Image, target::Image, patches, warp; storecosts::Bool = false, kwargs...) =
-    align!(PatchAlignment(source, target, patches; warp, kwargs...), warp; storecosts)
+align(source::Image, target::Image, patches, warp; kwargs...) = align!(PatchAlignment(source, target, patches; warp, kwargs...), warp)

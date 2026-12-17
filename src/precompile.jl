@@ -2,9 +2,8 @@
 # little. Every type here is one a user gets from the package's own constructors or VisualGeometryDatasets' loaders:
 # - Images and pyramids, from Float64, Gray and RGB matrices; sampling; edgelets and their ordering; the sample layouts.
 # - Patch alignment for each warp type of the coarse-to-fine tracker (translation, similarity, affine, homography), with
-#   6 × 6 dense blocks and 16-point edgelets, no robust kernel, the ESM and forward Jacobians, with and without
-#   storecosts; with the ESM Jacobian, HuberKernel, GemanMcclureKernel and Scaled(NoRobust(), height); and one
-#   whole-region (run-time-sized) patch.
+#   6 × 6 dense blocks and 16-point edgelets, no robust kernel, the ESM and forward Jacobians; with the ESM Jacobian,
+#   HuberKernel, GemanMcclureKernel and Scaled(NoRobust(), height); and one whole-region (run-time-sized) patch.
 # - Bundle adjustment of a BAL dataset (Schur elimination, variable projection and joint), and essential matrix
 #   refinement of a two-view pair, with their AUCs.
 # Other combinations (other kernels, such as the second-order ones, other patch sizes, user-defined residuals) compile on first use. Disable the
@@ -73,10 +72,8 @@ end
         for W in (TranslationWarp, ShiftRotateScaleWarp, AffineWarp, HomographyWarp)
             a = PatchAlignment(source, target, blocks; warp = W(), jacobian = ESMJacobian(), maxiters = 2)
             align!(a, W())
-            align!(a, W(); storecosts = true)
             a = PatchAlignment(source, target, blocks; warp = W(), maxiters = 2) # ForwardJacobian, the default
             align!(a, W())
-            align!(a, W(); storecosts = true)
             align!(PatchAlignment(source, target, edgelets; warp = W(), jacobian = ESMJacobian(), maxiters = 2), W())
             # Robust kernels (first order, as their plain constructors give), with the ESM Jacobian
             for kernel in (HuberKernel(0.5), GemanMcclureKernel(0.5), Scaled(NoRobust(), 2.0)), P in (blocks, edgelets)
