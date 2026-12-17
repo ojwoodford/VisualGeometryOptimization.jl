@@ -38,6 +38,10 @@ allocations(f::F, args::Vararg{Any, N}) where {F, N} = (f(args...); @allocated f
             res2 = NCCPatchResidual(res.patch, other)
             @test res2.patch === res.patch
             @test collect(computeresidual(res2, W)) ≈ collect(computeresidual(NCCPatchResidual(source, points, other, 1), W))
+            # A patch of pyramid level 2 samples level 2 of a source and a target pyramid
+            pyramid = ImagePyramid(source)
+            r2 = collect(computeresidual(NCCPatchResidual(NCCPatch(pyramid, points; level = 2), pyramid), W))
+            @test r2 ≈ collect(computeresidual(NCCPatchResidual(pyramid.level[2], points, pyramid.level[2], 1), W))
 
             # Zero residual at the identity on the same image
             @test maximum(abs, computeresidual(res, HomographyWarp())) < 1e-12

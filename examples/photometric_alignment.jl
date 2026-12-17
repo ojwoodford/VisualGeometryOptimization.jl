@@ -171,8 +171,9 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
 
     # The pyramids, in the base level's pixel coordinates; each level's patches, extracted in its pixel coordinates and
     # converted to the base's
-    spyramid = ImagePyramid(Image(source, 0.0, 0.0, 1.0; fill = 128)).level
-    tpyramid = ImagePyramid(Image(target, 0.0, 0.0, 1.0; fill = 128)).level
+    spyr = ImagePyramid(Image(source, 0.0, 0.0, 1.0; fill = 128))
+    tpyr = ImagePyramid(Image(target, 0.0, 0.0, 1.0; fill = 128))
+    spyramid, tpyramid = spyr.level, tpyr.level
     nlevels = min(length(spyramid), length(LEVELWARPS))
     patches = map(1:nlevels) do l
         scale = spyramid[l].imscale
@@ -246,7 +247,7 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
         isempty(patches[l]) && continue
         W = LEVELWARPS[l]
         display && Base.inferencebarrier(figure)(l, warps[end])
-        r = alignlevel(W(warps[end].mat), spyramid[l], tpyramid[l], patches[l], cost, kernel, jacobian, options)
+        r = alignlevel(W(warps[end].mat), spyr, tpyr, l, patches[l], cost, kernel, jacobian, options)
         push!(warps, HomographyWarp(r.warp.mat))
         display && Base.inferencebarrier(draw)(l, warps[end])
         push!(levels, (; level = l, warptype = W, npatches = length(patches[l]), r.iterations, r.startcost, r.cost))
@@ -258,9 +259,9 @@ end
 # Optimize a warp on one level: NCC by VGO's PatchAlignment (precompiled), SSD by a model of the residuals above. A
 # function barrier: the residuals' type depends on the level's warp and patches. The SSD solve is called through an
 # inference barrier, so that it is compiled only when used: inferred with the NCC one, it took about 18 s of the first run
-function alignlevel(warp::W, source::Image, target::Image, patches::Vector, cost::Symbol, kernel, jacobian, options) where W
-    cost === :ssd && return Base.inferencebarrier(alignssd)(warp, source, target, patches, kernel, options)
-    warp, r = align!(PatchAlignment(source, patches; warp, kernel, jacobian, options), target, warp)
+function alignlevel(warp::W, source::ImagePyramid, target::ImagePyramid, level::Int, patches::Vector, cost::Symbol, kernel, jacobian, options) where W
+    cost === :ssd && return Base.inferencebarrier(alignssd)(warp, source.level[level], target.level[level], patches, kernel, options)
+    warp, r = align!(PatchAlignment(source, patches; level, warp, kernel, jacobian, options), target, warp)
     return (; warp, iterations = r.niterations, r.startcost, cost = r.bestcost)
 end
 function alignssd(warp::W, source::Image, target::Image, patches::Vector, kernel, options) where W

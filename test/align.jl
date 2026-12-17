@@ -16,19 +16,20 @@ using VisualGeometryOptimization, StaticArrays, Static, LinearAlgebra, Test
     D = SMatrix{2, 4}(0.3, -0.8, 1.1, 0.2, -0.5, 0.7, 0.4, -0.9) # Corner offsets, mean length about 1
     start = HomographyWarp(Ht * fourpointhomography(corners, corners + 4 * D))
     @test cornererror(start) > 4
+    spyramid, tpyramid = ImagePyramid(source), ImagePyramid(target) # Two levels each
 
     for normalize in (false, true), jacobian in (ForwardJacobian(), InverseJacobian(), ESMJacobian()), patches in (dense_patches(region, static(6)), dense_patches(region))
-        alignment = PatchAlignment(source, patches; jacobian, normalize)
-        warp, result = align!(alignment, target, start)
+        alignment = PatchAlignment(spyramid, patches; jacobian, normalize)
+        warp, result = align!(alignment, tpyramid, start)
         @test warp isa HomographyWarp{Float64}
         @test warp.mat[3, 3] == 1
         @test cornererror(warp) < 0.05 # Bilinear sampling leaves the minimum about 0.01 to 0.02 pixels away
         @test 0 < result.niterations <= 100
         @test result.bestcost <= result.startcost
         # A reused alignment gives the same result as a fresh one, whatever it was run from before
-        align!(alignment, source, HomographyWarp())
-        warpagain, again = align!(alignment, target, start)
-        warpfresh, fresh = align!(PatchAlignment(source, patches; jacobian, normalize), target, start)
+        align!(alignment, spyramid, HomographyWarp())
+        warpagain, again = align!(alignment, tpyramid, start)
+        warpfresh, fresh = align!(PatchAlignment(spyramid, patches; jacobian, normalize), tpyramid, start)
         @test warpagain == warp == warpfresh
         @test again.startcost == result.startcost == fresh.startcost
         @test again.bestcost == result.bestcost == fresh.bestcost
@@ -43,20 +44,33 @@ using VisualGeometryOptimization, StaticArrays, Static, LinearAlgebra, Test
     warp, _ = align(source, shifted, dense_patches(region, static(4)), TranslationWarp(); normalize = true)
     @test warp isa TranslationWarp{Float64}
     @test warp.mat ≈ T atol = 0.02
-    @test_throws ArgumentError PatchAlignment(source, SMatrix{2, 4, Float64, 8}[])
+    @test_throws ArgumentError PatchAlignment(spyramid, SMatrix{2, 4, Float64, 8}[])
     # One alignment against several targets in turn: each gives what a fresh alignment to that target gives
     for normalize in (false, true)
-        alignment = PatchAlignment(source, dense_patches(region, static(6)); warp = TranslationWarp(), normalize)
+        alignment = PatchAlignment(ImagePyramid([source]), dense_patches(region, static(6)); warp = TranslationWarp(), normalize)
         for tgt in (shifted, source, shifted)
-            warp, result = align!(alignment, tgt, TranslationWarp())
+            warp, result = align!(alignment, ImagePyramid([tgt]), TranslationWarp())
             warpfresh, fresh = align(source, tgt, dense_patches(region, static(6)), TranslationWarp(); normalize)
             @test warp == warpfresh
             @test result.bestcost == fresh.bestcost
         end
     end
     # A target of another image type than the source's
-    alignment = PatchAlignment(source, dense_patches(region, static(6)))
-    @test_throws ArgumentError align!(alignment, Image(rand(Float32, 120, 160), 0.0, 0.0, 1.0), start)
+    alignment = PatchAlignment(spyramid, dense_patches(region, static(6)))
+    @test_throws ArgumentError align!(alignment, ImagePyramid(Image(rand(Float32, 120, 160), 0.0, 0.0, 1.0)), start)
+
+    # Patches of pyramid level 2 sample level 2 of the source and of each target: as an alignment of those levels alone
+    for normalize in (false, true)
+        alignment = PatchAlignment(spyramid, dense_patches(region, static(6)); level = 2, normalize)
+        warp, result = align!(alignment, tpyramid, start)
+        warplevel, resultlevel = align(spyramid.level[2], tpyramid.level[2], dense_patches(region, static(6)), start; normalize)
+        @test warp == warplevel
+        @test result.bestcost == resultlevel.bestcost
+        @test cornererror(warp) < cornererror(start) / 4
+        # A target without that level
+        @test_throws ArgumentError align!(alignment, ImagePyramid([target]), start)
+    end
+    @test_throws ArgumentError PatchAlignment(spyramid, dense_patches(region, static(6)); level = 3)
     # The optimizer options given whole replace the stopping keywords
     options = VisualGeometryOptimization.OptimizationOptions(; iterator = :dogleg, maxiters = 2)
     _, result = align(source, target, dense_patches(region, static(6)), start; options, maxiters = 50)

@@ -40,10 +40,14 @@ struct ESMJacobian <: AbstractJacobianStrategy end
 @doc (@doc ForwardJacobian) ESMJacobian
 
 """
-    NCCPatch(source::Image, points, varind = 1; warp = HomographyWarp(), kernel = NoRobust(), jacobian = ForwardJacobian())
+    NCCPatch(source::ImagePyramid, points, varind = 1; level = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian = ForwardJacobian())
+    NCCPatch(source::Image, points, varind = 1; level = 1, kwargs...)
 
 A patch for a normalized cross-correlation (NCC) residual: everything about it that depends only on the source image,
 built once and used against any number of target images (with [`NCCPatchResidual`](@ref) or [`align!`](@ref)).
+
+`level` is the pyramid level the patch samples: the source's, when it is built (`source.level[level]`; a source given as
+an `Image` is taken to be that level), and a target pyramid's, when its residual is evaluated.
 
 `points` are the patch's points in the source image, `(x, y)` as [`sample`](@ref): a `2 × N` `SMatrix` (a static
 residual length, for small patches, such as those of [`edgelet_patch`](@ref) or the blocks of [`dense_patches`](@ref))
@@ -60,19 +64,21 @@ evaluated concurrently.
 struct NCCPatch{C<:AbstractJacobianStrategy, W, P, V, K, J, B}
     points::P   # Source points, 2 x N (static or dynamic)
     source::V   # Normalized source samples
+    level::Int  # The pyramid level sampled
     varind::Int # Index of the warp variable
     kernel::K   # Robust kernel
     jinverse::J # The source's Jacobian at the identity (inverse and ESM), or nothing
     buffers::B  # Buffers for a dynamic patch (nothing for a static one)
 end
-function NCCPatch(source::Image, points::StaticMatrix{2, N}, varind::Integer = 1; warp = HomographyWarp(), kernel = NoRobust(), jacobian::AbstractJacobianStrategy = ForwardJacobian()) where N
+NCCPatch(source::ImagePyramid, points::AbstractMatrix, varind::Integer = 1; level::Integer = 1, kwargs...) = NCCPatch(source.level[level], points, varind; level, kwargs...)
+function NCCPatch(source::Image, points::StaticMatrix{2, N}, varind::Integer = 1; level::Integer = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian::AbstractJacobianStrategy = ForwardJacobian()) where N
     X = SMatrix{2, N, Float64}(points)
     t = mean0norm1!!(sampleat(source, transform(update(identitywarp(warp), warpseeds(Float64, nvars(warp))), X)))
     values, Jinv = forwardresjac(t, zeros(SVector{N, Float64}))
     Jinv = storedjacobian(jacobian, Jinv)
-    return NCCPatch{typeof(jacobian), typeof(warp), typeof(X), typeof(values), typeof(kernel), typeof(Jinv), Nothing}(X, values, varind, kernel, Jinv, nothing)
+    return NCCPatch{typeof(jacobian), typeof(warp), typeof(X), typeof(values), typeof(kernel), typeof(Jinv), Nothing}(X, values, level, varind, kernel, Jinv, nothing)
 end
-function NCCPatch(source::Image, points::AbstractMatrix, varind::Integer = 1; warp = HomographyWarp(), kernel = NoRobust(), jacobian::AbstractJacobianStrategy = ForwardJacobian())
+function NCCPatch(source::Image, points::AbstractMatrix, varind::Integer = 1; level::Integer = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian::AbstractJacobianStrategy = ForwardJacobian())
     size(points, 1) == 2 || throw(DimensionMismatch("points must be a 2 × N matrix"))
     X = Matrix{Float64}(points)
     N = size(X, 2)
@@ -82,19 +88,20 @@ function NCCPatch(source::Image, points::AbstractMatrix, varind::Integer = 1; wa
     t = mean0norm1!!(sampleat!(buffers.duals, source, update(identitywarp(warp), warpseeds(Float64, nvars(warp))), X))
     values = ForwardDiff.value.(t)
     Jinv = storedjacobian(jacobian, [ForwardDiff.partials(t[i], j) for i in 1:N, j in 1:K])
-    return NCCPatch{typeof(jacobian), typeof(warp), typeof(X), typeof(values), typeof(kernel), typeof(Jinv), typeof(buffers)}(X, values, varind, kernel, Jinv, buffers)
+    return NCCPatch{typeof(jacobian), typeof(warp), typeof(X), typeof(values), typeof(kernel), typeof(Jinv), typeof(buffers)}(X, values, level, varind, kernel, Jinv, buffers)
 end
 
 """
-    NCCPatchResidual(patch::NCCPatch, target::Image)
-    NCCPatchResidual(source::Image, points, target::Image, varind; warp, kernel, jacobian)
+    NCCPatchResidual(patch::NCCPatch, target::Union{ImagePyramid, Image})
+    NCCPatchResidual(source, points, target, varind; level, warp, kernel, jacobian)
 
 A normalized cross-correlation (NCC) residual of one patch against a target image, an NLLSModel `AbstractResidual` of
 one variable, the warp from source to target image coordinates, `model.variables[patch.varind]`. It holds only the
 [`NCCPatch`](@ref) and the target, so making one for another target is cheap and copies no data; the second form builds
-the patch too (see [`NCCPatch`](@ref) for the keywords).
+the patch too (see [`NCCPatch`](@ref) for the keywords). The target is a pyramid, of which the patch samples its own
+level, or an `Image`, taken to be that level.
 
-The residual at a warp `W` is the target sampled at `W`'s transform of the patch's points, normalized as the source,
+The residual at a warp `W` is the target (at the patch's level) sampled at `W`'s transform of the patch's points, normalized as the source,
 minus the normalized source. Its Jacobian (as the patch's `jacobian` chooses) is with respect to the warp's update `δ`
 (right composition, `W · G(δ)`, as the warp's `update`), at `δ = 0`, computed by forward-mode automatic differentiation
 through the sampling and the normalization. The cost is `0.5 · ρ(‖r‖²)` with `ρ` the patch's robust kernel
@@ -108,10 +115,14 @@ A dynamic patch's residual and Jacobian are written into the patch's buffers, so
 """
 struct NCCPatchResidual{C, W, P, V, I, K, J, B} <: AbstractResidual
     patch::NCCPatch{C, W, P, V, K, J, B}
-    target::I # Target image
+    target::I # Target pyramid or image
 end
-NCCPatchResidual(patch::NCCPatch{C, W, P, V, K, J, B}, target::I) where {C, W, P, V, I, K, J, B} = NCCPatchResidual{C, W, P, V, I, K, J, B}(patch, target)
-NCCPatchResidual(source::Image, points::AbstractMatrix, target::Image, varind::Integer; kwargs...) = NCCPatchResidual(NCCPatch(source, points, varind; kwargs...), target)
+NCCPatchResidual(source::Union{ImagePyramid, Image}, points::AbstractMatrix, target::Union{ImagePyramid, Image}, varind::Integer; kwargs...) = NCCPatchResidual(NCCPatch(source, points, varind; kwargs...), target)
+
+# The image a residual samples: its patch's level of the target
+targetimage(res::NCCPatchResidual) = targetimage(res.target, res.patch.level)
+targetimage(target::ImagePyramid, level::Int) = target.level[level]
+targetimage(target::Image, ::Int) = target
 
 # The identity of a warp's type
 identitywarp(::W) where W = W.name.wrapper()
@@ -131,7 +142,7 @@ robustkernel(res::NCCPatchResidual) = res.patch.kernel
 Base.eltype(::NCCPatchResidual) = Float64
 
 # The normalized target samples at a warp (of any element type, duals included)
-normalizedtarget(res::StaticNCCPatchResidual, warp) = mean0norm1!!(sampleat(res.target, transform(warp, res.patch.points)))
+normalizedtarget(res::StaticNCCPatchResidual, warp) = mean0norm1!!(sampleat(targetimage(res), transform(warp, res.patch.points)))
 
 # The residual
 computeresidual(res::StaticNCCPatchResidual, warp) = normalizedtarget(res, warp) - res.patch.source
@@ -140,7 +151,7 @@ function computeresidual(res::DynamicNCCPatchResidual, warp)
     T = eltype(warp.mat)
     p = res.patch
     r = T === Float64 ? p.buffers.res : Vector{T}(undef, length(p.source))
-    r = mean0norm1!!(sampleat!(r, res.target, warp, p.points))
+    r = mean0norm1!!(sampleat!(r, targetimage(res), warp, p.points))
     r .-= p.source
     return r
 end
@@ -170,7 +181,7 @@ function computeresjac(::StaticInt, res::DynamicNCCPatchResidual{ESMJacobian}, w
 end
 function forwardresjac!(res::DynamicNCCPatchResidual, warp)
     p = res.patch
-    t = mean0norm1!!(sampleat!(p.buffers.duals, res.target, update(warp, warpseeds(Float64, nvars(warp))), p.points))
+    t = mean0norm1!!(sampleat!(p.buffers.duals, targetimage(res), update(warp, warpseeds(Float64, nvars(warp))), p.points))
     r, J = p.buffers.res, p.buffers.jac
     @inbounds for i in eachindex(t)
         r[i] = ForwardDiff.value(t[i]) - p.source[i]

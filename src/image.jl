@@ -91,4 +91,6 @@ struct ImagePyramid{TI, TS}
         # Return the image pyramid
         return new{TI, TS}(level)
     end
+    # A pyramid of the given levels, each in the same image coordinates (the vector is not copied)
+    ImagePyramid(level::Vector{Image{TI, TS}}) where {TI, TS} = new{TI, TS}(level)
 end

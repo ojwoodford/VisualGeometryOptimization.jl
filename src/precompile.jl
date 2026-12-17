@@ -56,8 +56,9 @@ end
         for m in (img, Gray.(N0f8.(img ./ 255)), RGB.(N0f8.(img ./ 255), N0f8.(img ./ 255), N0f8.(img ./ 255)))
             ImagePyramid(Image(m, 0.0, 0.0, 1.0; fill = 128))
         end
-        source = ImagePyramid(Image(img, 0.0, 0.0, 1.0; fill = 128)).level[1]
-        target = ImagePyramid(Image(precompile_image(0.3), 0.0, 0.0, 1.0; fill = 128)).level[1]
+        spyramid = ImagePyramid(Image(img, 0.0, 0.0, 1.0; fill = 128))
+        tpyramid = ImagePyramid(Image(precompile_image(0.3), 0.0, 0.0, 1.0; fill = 128))
+        source, target = spyramid.level[1], tpyramid.level[1]
         sample(source, SVector(20.5, 21.5))
         sample(source, [SVector(20.5, 21.5), SVector(22.0, 23.0)])
         halfsize(source)
@@ -70,17 +71,18 @@ end
 
         # Patch alignment
         for W in (TranslationWarp, ShiftRotateScaleWarp, AffineWarp, HomographyWarp)
-            a = PatchAlignment(source, blocks; warp = W(), jacobian = ESMJacobian(), maxiters = 2)
-            align!(a, target, W())
-            a = PatchAlignment(source, blocks; warp = W(), maxiters = 2) # ForwardJacobian, the default
-            align!(a, target, W())
-            align!(PatchAlignment(source, edgelets; warp = W(), jacobian = ESMJacobian(), maxiters = 2), target, W())
+            a = PatchAlignment(spyramid, blocks; warp = W(), jacobian = ESMJacobian(), maxiters = 2)
+            align!(a, tpyramid, W())
+            a = PatchAlignment(spyramid, blocks; warp = W(), maxiters = 2) # ForwardJacobian, the default
+            align!(a, tpyramid, W())
+            align!(PatchAlignment(spyramid, edgelets; warp = W(), jacobian = ESMJacobian(), maxiters = 2), tpyramid, W())
             # Robust kernels (first order, as their plain constructors give), with the ESM Jacobian
             for kernel in (HuberKernel(0.5), GemanMcclureKernel(0.5), Scaled(NoRobust(), 2.0)), P in (blocks, edgelets)
-                align!(PatchAlignment(source, P; warp = W(), jacobian = ESMJacobian(), kernel, maxiters = 2), target, W())
+                align!(PatchAlignment(spyramid, P; warp = W(), jacobian = ESMJacobian(), kernel, maxiters = 2), tpyramid, W())
             end
         end
-        align(source, target, region, HomographyWarp(); jacobian = ESMJacobian(), maxiters = 2)
+        align(spyramid, tpyramid, region, HomographyWarp(); jacobian = ESMJacobian(), maxiters = 2)
+        align(source, target, blocks, HomographyWarp(); maxiters = 2)
 
         # Bundle adjustment and essential matrix refinement, which print their progress and display their result: both
         # silenced (display goes to the display stack, not to stdout)
