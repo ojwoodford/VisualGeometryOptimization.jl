@@ -28,3 +28,6 @@ GEMINI.md
 
 # Working scripts and their output (rules.md 43)
 /scripts/
+
+# Local example, kept out of the repository
+/examples/ba_compare_robustifiers.jl
