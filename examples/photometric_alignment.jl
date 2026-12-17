@@ -260,7 +260,7 @@ end
 # inference barrier, so that it is compiled only when used: inferred with the NCC one, it took about 18 s of the first run
 function alignlevel(warp::W, source::Image, target::Image, patches::Vector, cost::Symbol, kernel, jacobian, options) where W
     cost === :ssd && return Base.inferencebarrier(alignssd)(warp, source, target, patches, kernel, options)
-    warp, r = align!(PatchAlignment(source, target, patches; warp, kernel, jacobian, options), warp)
+    warp, r = align!(PatchAlignment(source, patches; warp, kernel, jacobian, options), target, warp)
     return (; warp, iterations = r.niterations, r.startcost, cost = r.bestcost)
 end
 function alignssd(warp::W, source::Image, target::Image, patches::Vector, kernel, options) where W

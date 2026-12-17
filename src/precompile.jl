@@ -70,14 +70,14 @@ end
 
         # Patch alignment
         for W in (TranslationWarp, ShiftRotateScaleWarp, AffineWarp, HomographyWarp)
-            a = PatchAlignment(source, target, blocks; warp = W(), jacobian = ESMJacobian(), maxiters = 2)
-            align!(a, W())
-            a = PatchAlignment(source, target, blocks; warp = W(), maxiters = 2) # ForwardJacobian, the default
-            align!(a, W())
-            align!(PatchAlignment(source, target, edgelets; warp = W(), jacobian = ESMJacobian(), maxiters = 2), W())
+            a = PatchAlignment(source, blocks; warp = W(), jacobian = ESMJacobian(), maxiters = 2)
+            align!(a, target, W())
+            a = PatchAlignment(source, blocks; warp = W(), maxiters = 2) # ForwardJacobian, the default
+            align!(a, target, W())
+            align!(PatchAlignment(source, edgelets; warp = W(), jacobian = ESMJacobian(), maxiters = 2), target, W())
             # Robust kernels (first order, as their plain constructors give), with the ESM Jacobian
             for kernel in (HuberKernel(0.5), GemanMcclureKernel(0.5), Scaled(NoRobust(), 2.0)), P in (blocks, edgelets)
-                align!(PatchAlignment(source, target, P; warp = W(), jacobian = ESMJacobian(), kernel, maxiters = 2), W())
+                align!(PatchAlignment(source, P; warp = W(), jacobian = ESMJacobian(), kernel, maxiters = 2), target, W())
             end
         end
         align(source, target, region, HomographyWarp(); jacobian = ESMJacobian(), maxiters = 2)

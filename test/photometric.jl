@@ -31,8 +31,13 @@ allocations(f::F, args::Vararg{Any, N}) where {F, N} = (f(args...); @allocated f
             @test robustkernel(res) === NoRobust()
 
             # The source samples are normalized: zero mean and unit norm
-            @test abs(sum(res.source)) < 1e-12
-            @test sum(abs2, res.source) ≈ 1
+            @test abs(sum(res.patch.source)) < 1e-12
+            @test sum(abs2, res.patch.source) ≈ 1
+            # The same patch against another target: no copy of the patch, and the residual of a residual built whole
+            other = Image(reverse(im; dims = 2), 0.0, 0.0, 1.0; fill = -100)
+            res2 = NCCPatchResidual(res.patch, other)
+            @test res2.patch === res.patch
+            @test collect(computeresidual(res2, W)) ≈ collect(computeresidual(NCCPatchResidual(source, points, other, 1), W))
 
             # Zero residual at the identity on the same image
             @test maximum(abs, computeresidual(res, HomographyWarp())) < 1e-12
