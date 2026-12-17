@@ -12,7 +12,7 @@ export sample, image2pixel, pixel2image, halfsize, baseimage # Image sampling an
 export extract_edgelets, compute_order # Feature extraction
 export dense_patches, edgelet_patch, dso_patch, EDGELET_OFFSETS # Sample layouts
 export NCCPatchResidual, ForwardJacobian, InverseJacobian, ESMJacobian # Photometric residuals
-export PatchAlignment, AlignmentResult, align!, align # Photometric alignment
+export PatchAlignment, align!, align # Photometric alignment
 export optimizeBAproblem, optimizeBALproblem, loadBALproblem, makeBALproblem 
 export optimizeEssentialMatrixproblem, loadEssentialMatrixproblem, makeEssentialMatrixproblem
 export computeauc # Error metric computation 

@@ -1,24 +1,6 @@
 # Aligning a set of source patches to a target image by optimizing one warp
 
 """
-    AlignmentResult
-
-The outcome of an alignment ([`align!`](@ref)), with fields:
-- `warp`: the final warp (the best found), from source to target image coordinates, of the type the alignment was set up
-  with, its matrix scaled so that `warp.mat[3, 3] == 1`.
-- `startcost`, `cost`: the cost at the start and at `warp`.
-- `iterations`: the number of iterations.
-- `termination`: SecondOrderOptimization's termination flags (`OptimizationResult`'s `termination`).
-"""
-struct AlignmentResult{W}
-    warp::W
-    startcost::Float64
-    cost::Float64
-    iterations::Int
-    termination::Int
-end
-
-"""
     PatchAlignment(source::Image, target::Image, patches; warp = HomographyWarp(), jacobian = ForwardJacobian(),
                    kernel = NoRobust(), normalize = false, maxiters = 100, reldcost = 1e-4, dstep = 1e-6, maxstall = 3,
                    options = OptimizationOptions(; iterator = :dogleg, maxiters, reldcost, dstep, maxstall))
@@ -86,10 +68,12 @@ transformpoints(T, p::AbstractMatrix) = T[SOneTo(2), SOneTo(2)] * p .+ T[SOneTo(
 rescaled(image::Image, s, c) = Image(image.iminterpolator, ImageScale(image2pixel(image.imscale, c), s * image.imscale.scale))
 
 """
-    result = align!(alignment::PatchAlignment, warp)
+    warp, result = align!(alignment::PatchAlignment, warp)
 
 Optimize the warp of `alignment` from the start `warp` (of its warp type, from source to target image coordinates), and
-return an [`AlignmentResult`](@ref). The alignment's model and workspace are reused, so after the first call this
+return the final warp (the best found, of the same type, its matrix scaled so that `warp.mat[3, 3] == 1`) and
+SecondOrderOptimization's `OptimizationResult` (`startcost`, `bestcost`, `niterations`, `termination`, timings and
+counts). The alignment's model and workspace are reused, so after the first call this
 builds nothing. The optimizer is given no callback (SecondOrderOptimization's `nullcallback`), so the solve
 precompiled for each warp type (src/precompile.jl) serves every caller.
 """
@@ -99,15 +83,15 @@ function align!(alignment::PatchAlignment{W}, warp::W) where W
     model.variables[1] = W(T * warp.mat * inv(T))
     result = optimize!(model, alignment.options; numthreads = static(1), workspace = alignment.workspace)
     H = inv(T) * model.variables[1].mat * T
-    return AlignmentResult(W(H / H[3, 3]), result.startcost, result.bestcost, result.niterations, result.termination)
+    return W(H / H[3, 3]), result
 end
 
 """
-    result = align(source::Image, target::Image, patches, warp; kwargs...)
+    warp, result = align(source::Image, target::Image, patches, warp; kwargs...)
 
 Align `patches` of the `source` image to the `target` image from the start `warp`: `align!(PatchAlignment(source,
-target, patches; warp, kwargs...), warp)`. See [`PatchAlignment`](@ref) for the keywords and [`AlignmentResult`](@ref)
-for the result. To align the same patches from several starts, build the `PatchAlignment` once and call
+target, patches; warp, kwargs...), warp)`. See [`PatchAlignment`](@ref) for the keywords and [`align!`](@ref)
+for the outputs. To align the same patches from several starts, build the `PatchAlignment` once and call
 [`align!`](@ref).
 """
 align(source::Image, target::Image, patches, warp; kwargs...) = align!(PatchAlignment(source, target, patches; warp, kwargs...), warp)

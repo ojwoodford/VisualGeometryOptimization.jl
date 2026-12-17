@@ -19,33 +19,33 @@ using VisualGeometryOptimization, StaticArrays, Static, LinearAlgebra, Test
 
     for normalize in (false, true), jacobian in (ForwardJacobian(), InverseJacobian(), ESMJacobian()), patches in (dense_patches(region, static(6)), dense_patches(region))
         alignment = PatchAlignment(source, target, patches; jacobian, normalize)
-        result = align!(alignment, start)
-        @test result isa AlignmentResult{HomographyWarp{Float64}}
-        @test result.warp.mat[3, 3] == 1
-        @test cornererror(result.warp) < 0.05 # Bilinear sampling leaves the minimum about 0.01 to 0.02 pixels away
-        @test 0 < result.iterations <= 100
-        @test result.cost <= result.startcost
+        warp, result = align!(alignment, start)
+        @test warp isa HomographyWarp{Float64}
+        @test warp.mat[3, 3] == 1
+        @test cornererror(warp) < 0.05 # Bilinear sampling leaves the minimum about 0.01 to 0.02 pixels away
+        @test 0 < result.niterations <= 100
+        @test result.bestcost <= result.startcost
         # A reused alignment gives the same result as a fresh one, whatever it was run from before
         align!(alignment, HomographyWarp())
-        again = align!(alignment, start)
-        fresh = align!(PatchAlignment(source, target, patches; jacobian, normalize), start)
-        @test again.warp == result.warp == fresh.warp
+        warpagain, again = align!(alignment, start)
+        warpfresh, fresh = align!(PatchAlignment(source, target, patches; jacobian, normalize), start)
+        @test warpagain == warp == warpfresh
         @test again.startcost == result.startcost == fresh.startcost
-        @test again.cost == result.cost == fresh.cost
-        @test again.iterations == result.iterations == fresh.iterations
+        @test again.bestcost == result.bestcost == fresh.bestcost
+        @test again.niterations == result.niterations == fresh.niterations
     end
 
     # align: the one-call form; a lower warp; one patch given as a matrix
-    result = align(source, target, dense_patches(region), start; jacobian = ESMJacobian())
-    @test cornererror(result.warp) < 0.05
+    warp, _ = align(source, target, dense_patches(region), start; jacobian = ESMJacobian())
+    @test cornererror(warp) < 0.05
     T = SMatrix{3, 3}(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 2.3, -1.7, 1.0)
     shifted = Image([f(c - 2.3, r + 1.7) for r in 1:120, c in 1:160], 0.0, 0.0, 1.0; fill = -100)
-    result = align(source, shifted, dense_patches(region, static(4)), TranslationWarp(); normalize = true)
-    @test result.warp isa TranslationWarp{Float64}
-    @test result.warp.mat ≈ T atol = 0.02
+    warp, _ = align(source, shifted, dense_patches(region, static(4)), TranslationWarp(); normalize = true)
+    @test warp isa TranslationWarp{Float64}
+    @test warp.mat ≈ T atol = 0.02
     @test_throws ArgumentError PatchAlignment(source, target, SMatrix{2, 4, Float64, 8}[])
     # The optimizer options given whole replace the stopping keywords
     options = VisualGeometryOptimization.OptimizationOptions(; iterator = :dogleg, maxiters = 2)
-    result = align(source, target, dense_patches(region, static(6)), start; options, maxiters = 50)
-    @test result.iterations <= 2
+    _, result = align(source, target, dense_patches(region, static(6)), start; options, maxiters = 50)
+    @test result.niterations <= 2
 end
