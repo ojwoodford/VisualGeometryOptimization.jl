@@ -19,7 +19,7 @@ using VisualGeometryOptimization, StaticArrays, Static, LinearAlgebra, Test
     spyramid, tpyramid = ImagePyramid(source), ImagePyramid(target) # Two levels each
 
     for normalize in (false, true), jacobian in (ForwardJacobian(), InverseJacobian(), ESMJacobian()), patches in (dense_patches(region, static(6)), dense_patches(region))
-        alignment = PatchAlignment(spyramid, patches; jacobian, normalize)
+        alignment = PatchAlignment(source, patches; jacobian, normalize)
         warp, result = align!(alignment, tpyramid, start)
         @test warp isa HomographyWarp{Float64}
         @test warp.mat[3, 3] == 1
@@ -29,7 +29,7 @@ using VisualGeometryOptimization, StaticArrays, Static, LinearAlgebra, Test
         # A reused alignment gives the same result as a fresh one, whatever it was run from before
         align!(alignment, spyramid, HomographyWarp())
         warpagain, again = align!(alignment, tpyramid, start)
-        warpfresh, fresh = align!(PatchAlignment(spyramid, patches; jacobian, normalize), tpyramid, start)
+        warpfresh, fresh = align!(PatchAlignment(source, patches; jacobian, normalize), tpyramid, start)
         @test warpagain == warp == warpfresh
         @test again.startcost == result.startcost == fresh.startcost
         @test again.bestcost == result.bestcost == fresh.bestcost
@@ -44,10 +44,10 @@ using VisualGeometryOptimization, StaticArrays, Static, LinearAlgebra, Test
     warp, _ = align(source, shifted, dense_patches(region, static(4)), TranslationWarp(); normalize = true)
     @test warp isa TranslationWarp{Float64}
     @test warp.mat ≈ T atol = 0.02
-    @test_throws ArgumentError PatchAlignment(spyramid, SMatrix{2, 4, Float64, 8}[])
+    @test_throws ArgumentError PatchAlignment(source, SMatrix{2, 4, Float64, 8}[])
     # One alignment against several targets in turn: each gives what a fresh alignment to that target gives
     for normalize in (false, true)
-        alignment = PatchAlignment(ImagePyramid([source]), dense_patches(region, static(6)); warp = TranslationWarp(), normalize)
+        alignment = PatchAlignment(source, dense_patches(region, static(6)); warp = TranslationWarp(), normalize)
         for tgt in (shifted, source, shifted)
             warp, result = align!(alignment, ImagePyramid([tgt]), TranslationWarp())
             warpfresh, fresh = align(source, tgt, dense_patches(region, static(6)), TranslationWarp(); normalize)
@@ -56,12 +56,12 @@ using VisualGeometryOptimization, StaticArrays, Static, LinearAlgebra, Test
         end
     end
     # A target of another image type than the source's
-    alignment = PatchAlignment(spyramid, dense_patches(region, static(6)))
+    alignment = PatchAlignment(source, dense_patches(region, static(6)))
     @test_throws ArgumentError align!(alignment, ImagePyramid(Image(rand(Float32, 120, 160), 0.0, 0.0, 1.0)), start)
 
-    # Patches of pyramid level 2 sample level 2 of the source and of each target: as an alignment of those levels alone
+    # Patches of pyramid level 2, of the source's level 2, sample level 2 of each target: as an alignment of that level alone
     for normalize in (false, true)
-        alignment = PatchAlignment(spyramid, dense_patches(region, static(6)); level = 2, normalize)
+        alignment = PatchAlignment(spyramid.level[2], dense_patches(region, static(6)); level = 2, normalize)
         warp, result = align!(alignment, tpyramid, start)
         warplevel, resultlevel = align(spyramid.level[2], tpyramid.level[2], dense_patches(region, static(6)), start; normalize)
         @test warp == warplevel
@@ -70,7 +70,7 @@ using VisualGeometryOptimization, StaticArrays, Static, LinearAlgebra, Test
         # A target without that level
         @test_throws ArgumentError align!(alignment, ImagePyramid([target]), start)
     end
-    @test_throws ArgumentError PatchAlignment(spyramid, dense_patches(region, static(6)); level = 3)
+    @test_throws ArgumentError PatchAlignment(source, dense_patches(region, static(6)); level = 0)
     # The optimizer options given whole replace the stopping keywords
     options = VisualGeometryOptimization.OptimizationOptions(; iterator = :dogleg, maxiters = 2)
     _, result = align(source, target, dense_patches(region, static(6)), start; options, maxiters = 50)

@@ -40,14 +40,13 @@ struct ESMJacobian <: AbstractJacobianStrategy end
 @doc (@doc ForwardJacobian) ESMJacobian
 
 """
-    NCCPatch(source::ImagePyramid, points, varind = 1; level = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian = ForwardJacobian())
-    NCCPatch(source::Image, points, varind = 1; level = 1, kwargs...)
+    NCCPatch(source::Image, points, varind = 1; level = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian = ForwardJacobian())
 
 A patch for a normalized cross-correlation (NCC) residual: everything about it that depends only on the source image,
 built once and used against any number of target images (with [`NCCPatchResidual`](@ref) or [`align!`](@ref)).
 
-`level` is the pyramid level the patch samples: the source's, when it is built (`source.level[level]`; a source given as
-an `Image` is taken to be that level), and a target pyramid's, when its residual is evaluated.
+`level` is the pyramid level of the patch: `source` is the source image at that level, and a residual of the patch
+samples that level of a target pyramid.
 
 `points` are the patch's points in the source image, `(x, y)` as [`sample`](@ref): a `2 × N` `SMatrix` (a static
 residual length, for small patches, such as those of [`edgelet_patch`](@ref) or the blocks of [`dense_patches`](@ref))
@@ -70,7 +69,6 @@ struct NCCPatch{C<:AbstractJacobianStrategy, W, P, V, K, J, B}
     jinverse::J # The source's Jacobian at the identity (inverse and ESM), or nothing
     buffers::B  # Buffers for a dynamic patch (nothing for a static one)
 end
-NCCPatch(source::ImagePyramid, points::AbstractMatrix, varind::Integer = 1; level::Integer = 1, kwargs...) = NCCPatch(source.level[level], points, varind; level, kwargs...)
 function NCCPatch(source::Image, points::StaticMatrix{2, N}, varind::Integer = 1; level::Integer = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian::AbstractJacobianStrategy = ForwardJacobian()) where N
     X = SMatrix{2, N, Float64}(points)
     t = mean0norm1!!(sampleat(source, transform(update(identitywarp(warp), warpseeds(Float64, nvars(warp))), X)))
@@ -93,7 +91,7 @@ end
 
 """
     NCCPatchResidual(patch::NCCPatch, target::Union{ImagePyramid, Image})
-    NCCPatchResidual(source, points, target, varind; level, warp, kernel, jacobian)
+    NCCPatchResidual(source::Image, points, target, varind; level, warp, kernel, jacobian)
 
 A normalized cross-correlation (NCC) residual of one patch against a target image, an NLLSModel `AbstractResidual` of
 one variable, the warp from source to target image coordinates, `model.variables[patch.varind]`. It holds only the
@@ -117,7 +115,7 @@ struct NCCPatchResidual{C, W, P, V, I, K, J, B} <: AbstractResidual
     patch::NCCPatch{C, W, P, V, K, J, B}
     target::I # Target pyramid or image
 end
-NCCPatchResidual(source::Union{ImagePyramid, Image}, points::AbstractMatrix, target::Union{ImagePyramid, Image}, varind::Integer; kwargs...) = NCCPatchResidual(NCCPatch(source, points, varind; kwargs...), target)
+NCCPatchResidual(source::Image, points::AbstractMatrix, target::Union{ImagePyramid, Image}, varind::Integer; kwargs...) = NCCPatchResidual(NCCPatch(source, points, varind; kwargs...), target)
 
 # The image a residual samples: its patch's level of the target
 targetimage(res::NCCPatchResidual) = targetimage(res.target, res.patch.level)

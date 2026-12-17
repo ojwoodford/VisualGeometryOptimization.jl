@@ -71,17 +71,17 @@ end
 
         # Patch alignment
         for W in (TranslationWarp, ShiftRotateScaleWarp, AffineWarp, HomographyWarp)
-            a = PatchAlignment(spyramid, blocks; warp = W(), jacobian = ESMJacobian(), maxiters = 2)
+            a = PatchAlignment(source, blocks; warp = W(), jacobian = ESMJacobian(), maxiters = 2)
             align!(a, tpyramid, W())
-            a = PatchAlignment(spyramid, blocks; warp = W(), maxiters = 2) # ForwardJacobian, the default
+            a = PatchAlignment(source, blocks; warp = W(), maxiters = 2) # ForwardJacobian, the default
             align!(a, tpyramid, W())
-            align!(PatchAlignment(spyramid, edgelets; warp = W(), jacobian = ESMJacobian(), maxiters = 2), tpyramid, W())
+            align!(PatchAlignment(source, edgelets; warp = W(), jacobian = ESMJacobian(), maxiters = 2), tpyramid, W())
             # Robust kernels (first order, as their plain constructors give), with the ESM Jacobian
             for kernel in (HuberKernel(0.5), GemanMcclureKernel(0.5), Scaled(NoRobust(), 2.0)), P in (blocks, edgelets)
-                align!(PatchAlignment(spyramid, P; warp = W(), jacobian = ESMJacobian(), kernel, maxiters = 2), tpyramid, W())
+                align!(PatchAlignment(source, P; warp = W(), jacobian = ESMJacobian(), kernel, maxiters = 2), tpyramid, W())
             end
         end
-        align(spyramid, tpyramid, region, HomographyWarp(); jacobian = ESMJacobian(), maxiters = 2)
+        align(source, tpyramid, region, HomographyWarp(); jacobian = ESMJacobian(), maxiters = 2)
         align(source, target, blocks, HomographyWarp(); maxiters = 2)
 
         # Bundle adjustment and essential matrix refinement, which print their progress and display their result: both
