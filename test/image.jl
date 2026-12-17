@@ -12,6 +12,15 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
     @test y_ == y
     @test W ≈ ForwardDiff.jacobian(x -> image2pixel(imscale, x), y)
 
+    # Deprecated: the conversions given half the image size, as in version 2.1, unchanged, and equal to the ImageScale ones
+    halfimsz = SVector(640.0, 480.0)
+    @test (@test_deprecated image2pixel(halfimsz, y)) == y .* 640.0 .+ halfimsz
+    @test (@test_deprecated image2pixel(halfimsz, y)) ≈ image2pixel(ImageScale(halfimsz), y)
+    @test (@test_deprecated pixel2image(halfimsz, x)) == (x .- halfimsz) ./ 640.0
+    @test (@test_deprecated pixel2image(halfimsz, x)) ≈ pixel2image(ImageScale(halfimsz), x)
+    yd, Wd = @test_deprecated pixel2image(halfimsz, x, @SMatrix [1. 0.; 0. 1.])
+    @test yd ≈ pixel2image(ImageScale(halfimsz), x) && Wd == 640.0 * I
+
     # Test image pyramid generation
     impyr = ImagePyramid(Image(testimage("cameraman.tif"), 0.0, 0.0, 1.0))
     @test length(impyr.level) == 5

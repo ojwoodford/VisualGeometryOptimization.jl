@@ -13,9 +13,25 @@ ImageScale(offset::SVector{2, T}) where T = ImageScale(offset, offset[1])
 halfsize(imscale::ImageScale{T}) where T = ImageScale(imscale.offset .* T(0.5) .+ T(0.25), imscale.scale * T(0.5))
 
 # Pixel to scale-invariant image coordinate conversion
-image2pixel(imscale, x) = x .* imscale.scale .+ imscale.offset
-pixel2image(imscale, x) = (x .- imscale.offset) .* imscale.invscale
-pixel2image(imscale, x, W) = ((x .- imscale.offset) .* imscale.invscale, W .* imscale.scale)
+image2pixel(imscale::ImageScale, x) = x .* imscale.scale .+ imscale.offset
+pixel2image(imscale::ImageScale, x) = (x .- imscale.offset) .* imscale.invscale
+pixel2image(imscale::ImageScale, x, W) = ((x .- imscale.offset) .* imscale.invscale, W .* imscale.scale)
+
+# Deprecated (version 2.1 and earlier): the conversions given half the image size, `halfimsz`, as offset and scale
+# (`halfimsz[1]`), now those of `ImageScale(halfimsz)`. Kept as they were, so their results are unchanged
+const HALFIMSZ_DEPRECATION = "given half the image size, `halfimsz`, is deprecated: use `ImageScale(SVector(halfimsz[1], halfimsz[2]))` in place of `halfimsz`"
+function image2pixel(halfimsz::AbstractVector, x)
+    Base.depwarn("image2pixel(halfimsz, x) " * HALFIMSZ_DEPRECATION, :image2pixel)
+    return x .* halfimsz[1] .+ halfimsz
+end
+function pixel2image(halfimsz::AbstractVector, x)
+    Base.depwarn("pixel2image(halfimsz, x) " * HALFIMSZ_DEPRECATION, :pixel2image)
+    return (x .- halfimsz) ./ halfimsz[1]
+end
+function pixel2image(halfimsz::AbstractVector, x, W)
+    Base.depwarn("pixel2image(halfimsz, x, W) " * HALFIMSZ_DEPRECATION, :pixel2image)
+    return ((x .- halfimsz) ./ halfimsz[1], W .* halfimsz[1])
+end
 
 """
     Image(im::AbstractMatrix, imscale::ImageScale; fill = 0)
