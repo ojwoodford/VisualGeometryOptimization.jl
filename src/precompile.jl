@@ -2,8 +2,8 @@
 # little. Every type here is one a user gets from the package's own constructors or VisualGeometryDatasets' loaders:
 # - Images and pyramids, from Float64, Gray and RGB matrices; sampling; edgelets and their ordering; the sample layouts.
 # - Patch alignment for each warp type of the coarse-to-fine tracker (translation, similarity, affine, homography), with
-#   6 × 6 dense blocks and 16-point edgelets, no robust kernel, the ESM and forward Jacobians; with the ESM Jacobian,
-#   HuberKernel, GemanMcclureKernel and Scaled(NoRobust(), height); and one whole-region (run-time-sized) patch.
+#   6 × 6 dense blocks and 16-point edgelets, no robust kernel, the ESM and forward Jacobians; and one whole-region
+#   (run-time-sized) patch. Robust kernels compile on first use.
 # - Bundle adjustment of a BAL dataset (Schur elimination, variable projection and joint), and essential matrix
 #   refinement of a two-view pair, with their AUCs.
 # Other combinations (other kernels, such as the second-order ones, other patch sizes, user-defined residuals) compile on first use. Disable the
@@ -11,7 +11,6 @@
 #     set_preferences!(VisualGeometryOptimization, "precompile_workload" => false; force = true)
 
 using VisualGeometryDatasets: VisualGeometryDatasets
-using NLLSModel: HuberKernel, GemanMcclureKernel, Scaled
 
 # A smooth image, intensities 0 to 255, shifted by s
 precompile_image(s) = [127.5 + 60 * sin(0.21 * x + s) * cos(0.17 * y) + 40 * sin(0.05 * (x + y)) for y in 1:48, x in 1:48]
@@ -76,10 +75,6 @@ end
             a = PatchAlignment(source, blocks; warp = W(), maxiters = 2) # ForwardJacobian, the default
             align!(a, tpyramid, W())
             align!(PatchAlignment(source, edgelets; warp = W(), jacobian = ESMJacobian(), maxiters = 2), tpyramid, W())
-            # Robust kernels (first order, as their plain constructors give), with the ESM Jacobian
-            for kernel in (HuberKernel(0.5), GemanMcclureKernel(0.5), Scaled(NoRobust(), 2.0)), P in (blocks, edgelets)
-                align!(PatchAlignment(source, P; warp = W(), jacobian = ESMJacobian(), kernel, maxiters = 2), tpyramid, W())
-            end
         end
         align(source, tpyramid, region, HomographyWarp(); jacobian = ESMJacobian(), maxiters = 2)
         align(source, target, blocks, HomographyWarp(); maxiters = 2)
