@@ -13,6 +13,19 @@ end
 # Sample an image at the columns of a static matrix of points, returning an SVector, or at the columns of a dynamic
 # matrix, into a vector
 @inline sampleat(image::Image, X::StaticMatrix{2, N}) where N = SVector(ntuple(i -> sample(image, X[:, i]), Val(N)))
+# An image sampled at a dual warp's transform of the columns of a static matrix of points (for the Jacobian), in chunks of
+# 8 points (beyond 16 points): the transform of the whole matrix at once is one expression over every point and every partial, which LLVM
+# compiles in time superlinear in its size (minutes on Julia 1.10 for an 8 × 8 patch); a chunk's code is the same for any
+# patch size. (The residual alone, of plain numbers, keeps the whole-matrix transform, which is small and faster.)
+@generated function warpsample(image::Image, warp, X::StaticMatrix{2, N}) where N
+    C = 8
+    # Up to two chunks' worth, the whole matrix at once: small enough to compile quickly, and faster than two calls
+    N <= 2C && return :(Base.@_inline_meta; sampleat(image, transform(warp, X)))
+    chunks = [:(warpsamplechunk(image, warp, SMatrix{2, $(min(C, N - s)), Float64}($(Expr(:tuple, [:(X[$r, $(s + c)]) for c in 1:min(C, N - s) for r in 1:2]...))))) for s in 0:C:N-1]
+    return :(Base.@_inline_meta; vcat($(chunks...)))
+end
+# A chunk's transform and samples, out of line: compiled once per chunk size
+@noinline warpsamplechunk(image::Image, warp, Xc::StaticMatrix{2, L}) where L = sampleat(image, transform(warp, Xc))
 function sampleat!(out::AbstractVector, image::Image, warp, X::AbstractMatrix)
     @inbounds for i in axes(X, 2)
         out[i] = sample(image, transform(warp, SVector(X[1, i], X[2, i])))
@@ -71,7 +84,7 @@ struct NCCPatch{C<:AbstractJacobianStrategy, W, P, V, K, J, B}
 end
 function NCCPatch(source::Image, points::StaticMatrix{2, N}, varind::Integer = 1; level::Integer = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian::AbstractJacobianStrategy = ForwardJacobian()) where N
     X = SMatrix{2, N, Float64}(points)
-    t = mean0norm1!!(sampleat(source, transform(update(identitywarp(warp), warpseeds(Float64, nvars(warp))), X)))
+    t = mean0norm1!!(warpsample(source, update(identitywarp(warp), warpseeds(Float64, nvars(warp))), X))
     values, Jinv = forwardresjac(t, zeros(SVector{N, Float64}))
     Jinv = storedjacobian(jacobian, Jinv)
     return NCCPatch{typeof(jacobian), typeof(warp), typeof(X), typeof(values), typeof(kernel), typeof(Jinv), Nothing}(X, values, level, varind, kernel, Jinv, nothing)
@@ -161,7 +174,7 @@ function computeresjac(::StaticInt, res::StaticNCCPatchResidual{ESMJacobian}, wa
     r, J = forwardresjac(res, warp)
     return r, (J + res.patch.jinverse) * 0.5
 end
-forwardresjac(res::StaticNCCPatchResidual, warp) = forwardresjac(normalizedtarget(res, update(warp, warpseeds(Float64, nvars(warp)))), res.patch.source)
+forwardresjac(res::StaticNCCPatchResidual, warp) = forwardresjac(mean0norm1!!(warpsample(targetimage(res), update(warp, warpseeds(Float64, nvars(warp))), res.patch.points)), res.patch.source)
 @generated function forwardresjac(t::SVector{N, ForwardDiff.Dual{NCCTag, T, K}}, source::SVector{N}) where {N, T, K}
     r = Expr(:tuple, [:(ForwardDiff.value(t[$i]) - source[$i]) for i in 1:N]...)
     J = Expr(:tuple, [:(ForwardDiff.partials(t[$i], $j)) for i in 1:N, j in 1:K]...)
