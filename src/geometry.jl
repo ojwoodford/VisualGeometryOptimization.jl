@@ -159,12 +159,14 @@ function update(var::UnitQuaternion, updatevec, start=1)
     v = var.v * c + SMatrix{4, 3}(w, z, -y, -x, -z, w, x, -y, y, -x, w, -z) * (d * s)
     return unitquaternion(v / sqrt(v' * v))
 end
-function Rotation3DR(q::UnitQuaternion)
+function rotmat(q::UnitQuaternion)
     x, y, z, w = q.v
-    return Rotation3DR(SMatrix{3, 3}(1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w),
-                                     2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w),
-                                     2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)))
+    return SMatrix{3, 3}(1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w),
+                         2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w),
+                         2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y))
 end
+Rotation3DL(q::UnitQuaternion) = Rotation3DL(rotmat(q))
+Rotation3DR(q::UnitQuaternion) = Rotation3DR(rotmat(q))
 
 abstract type AbstractPose3D end
 struct Pose3D{T<:Real} <: AbstractPose3D
