@@ -115,6 +115,56 @@ update(var::UnitVec3D, updatevec, start=1) = UnitVec3D(update(var.v, SVector(0, 
 getvec(x::UnitVec3D) = @inbounds(view(x.v.m, :, 1))
 getind(x::UnitVec3D, ind) = x.v.m[ind,1]
 
+"""
+    UnitQuaternion(x, y, z, w)
+    UnitQuaternion(v::SVector{4})
+    UnitQuaternion()
+
+A unit quaternion `x i + y j + z k + w`, stored with the scalar part last in `v = [x, y, z, w]`. The constructors from
+numbers normalize their input; with no input it is the identity, `[0, 0, 0, 1]`.
+
+As an optimization variable it has three degrees of freedom: the update by `δ` is `q * exp(δ / 2)` (the Hamilton
+product), so it stays on the unit sphere without the four parameters' redundancy. `δ` is a rotation vector, applied on the
+right as [`Rotation3DR`](@ref)'s: `Rotation3DR(update(q, δ)) == update(Rotation3DR(q), δ)`, up to rounding.
+
+It represents either a rotation (`Rotation3DR(q)`), or a plane in 3D: the points `X` with `x X₁ + y X₂ + z X₃ + w = 0`,
+the plane's homogeneous 4-vector scaled to unit norm (Kaess, "Simultaneous localization and mapping with infinite planes",
+ICRA 2015). `q` and `-q` are the same rotation, and the same plane.
+"""
+struct UnitQuaternion{T<:Real}
+    v::SVector{4, T}
+    # The unit vector as given; the outer constructors normalize
+    global unitquaternion(v::SVector{4, T}) where T<:Real = new{T}(v)
+end
+UnitQuaternion(v::StaticVector{4}) = unitquaternion(normalize(SVector{4}(float.(v))))
+UnitQuaternion(x::Real, y::Real, z::Real, w::Real) = UnitQuaternion(SVector(promote(x, y, z, w)))
+UnitQuaternion() = unitquaternion(SVector(0.0, 0.0, 0.0, 1.0))
+nvars(::UnitQuaternion) = static(3)
+function update(var::UnitQuaternion, updatevec, start=1)
+    # The vector (s * d) and scalar (c) parts of exp(d / 2)
+    d = SVector(updatevec[start], updatevec[start+1], updatevec[start+2])
+    theta2 = d' * d
+    if theta2 > 1e-8
+        theta = sqrt(theta2)
+        s, c = sincos(theta / 2)
+        s /= theta
+    else
+        # Taylor series, differentiable at zero
+        s = 1 / 2 - theta2 / 48
+        c = 1 - theta2 / 8
+    end
+    x, y, z, w = var.v
+    # The product with [s * d; c]: the columns after the first are q * i, q * j and q * k. Normalized, so that rounding
+    # errors do not accumulate
+    v = var.v * c + SMatrix{4, 3}(w, z, -y, -x, -z, w, x, -y, y, -x, w, -z) * (d * s)
+    return unitquaternion(v / sqrt(v' * v))
+end
+function Rotation3DR(q::UnitQuaternion)
+    x, y, z, w = q.v
+    return Rotation3DR(SMatrix{3, 3}(1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w),
+                                     2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w),
+                                     2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)))
+end
 
 abstract type AbstractPose3D end
 struct Pose3D{T<:Real} <: AbstractPose3D

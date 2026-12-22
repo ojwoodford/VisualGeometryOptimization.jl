@@ -1,7 +1,7 @@
 module VisualGeometryOptimization
 # Export the API
 # Types
-export Rotation3DR, Rotation3DL, Point3D, Pose3D, EffPose3D, UnitVec3D, UnitPose3D # 3D geometry variable types
+export Rotation3DR, Rotation3DL, Point3D, Pose3D, EffPose3D, UnitVec3D, UnitPose3D, UnitQuaternion # 3D geometry variable types
 export SimpleCamera, NoDistortionCamera, ExtendedUnifiedCamera, BarrelDistortion, EULensDistortion # Camera sensor & lens variable types
 export HomographyWarp, AffineWarp, ShiftRotateScaleWarp, TranslationWarp # Warp variable types
 export ImageScale, Image, ImagePyramid # Image variable types
