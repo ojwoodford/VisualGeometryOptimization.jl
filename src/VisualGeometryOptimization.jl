@@ -12,6 +12,7 @@ export sample, image2pixel, pixel2image, halfsize, baseimage # Image sampling an
 export extract_edgelets, compute_order # Feature extraction
 export dense_patches, edgelet_patch, dso_patch, EDGELET_OFFSETS # Sample layouts
 export NCCPatch, NCCPatchResidual, ForwardJacobian, InverseJacobian, ESMJacobian # Photometric residuals
+export PlaneDistanceResidual # Plane residuals
 export PatchAlignment, align!, align # Photometric alignment
 export optimizeBAproblem, optimizeBALproblem, loadBALproblem, makeBALproblem 
 export optimizeEssentialMatrixproblem, loadEssentialMatrixproblem, makeEssentialMatrixproblem
@@ -33,6 +34,7 @@ include("utils.jl")
 include("autodiff.jl")
 include("camera.jl")	
 include("geometry.jl")
+include("plane.jl")
 include("warp.jl")
 include("image.jl")
 include("features.jl")

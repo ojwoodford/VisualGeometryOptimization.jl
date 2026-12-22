@@ -5,6 +5,7 @@ Random.seed!(1) # Fix the random test data, so test runs are reproducible
     include("utils.jl")
     include("camera.jl")
     include("geometry.jl")
+    include("plane.jl")
     include("image.jl")
     include("features.jl")
     include("layouts.jl")
