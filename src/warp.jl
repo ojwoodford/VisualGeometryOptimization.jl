@@ -76,6 +76,7 @@ macro defineprojectivewarp(name, flags)
         end
         $name() = $name(SMatrix{3, 3, Float64, 9}(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0))
         nvars(::$name) = static($ndims)
+        castwarp(::$name, mat) = $name(mat) # Another matrix as a warp of the same type
         function update(var::$name, updatevec, start=1)
             # The update's matrix, given in column-major order: its (i, j) element is dij
             return $name(var.mat * SMatrix{3, 3, eltype(updatevec), 9}($d11, $d21, $d31,
@@ -89,12 +90,22 @@ end
 @defineprojectivewarp(AffineWarp, 63)
 @defineprojectivewarp(HomographyWarp, 255)
 
+# The inverse of HomographyWarp's update, to first order: the update vector of a matrix G near the identity, up to scale.
+# The update's matrices are I + M with M traceless. The other warps' updates are the first elements of it, so the first N
+# are the update of the warp with N parameters, without the part of G that the warp doesn't have
+homographyupdate(G::StaticMatrix{3, 3}, ::StaticInt{N}) where N = homographyupdate(G)[SOneTo(N)]
+function homographyupdate(G::StaticMatrix{3, 3})
+    M = G - I * (tr(G) / 3)
+    return SVector(M[1, 3], M[2, 3], (M[2, 1] - M[1, 2]) / 2, (M[1, 1] + M[2, 2]) / 2, (M[1, 1] - M[2, 2]) / 2,
+                   (M[2, 1] + M[1, 2]) / 2, M[3, 1], M[3, 2])
+end
+
 """
     H = fourpointhomography(X, Y)
 
 The homography that maps four points to four others: `X` and `Y` are `2 × 4` matrices of points `(x, y)`, columns in
 correspondence, and `H` (an `SMatrix{3, 3, Float64}`, scaled so that `H[3, 3] == 1`) maps each column of `X`, as `[x; y;
-1]`, to the matching column of `Y`, up to scale (as MATLAB's `compute_homography(X, Y)`). The points are normalized
+1]`, to the matching column of `Y`, up to scale. The points are normalized
 (centred on their mean, scaled to a mean distance of √2 from it) before the linear solve, for conditioning. No three of
 either set may be collinear.
 """

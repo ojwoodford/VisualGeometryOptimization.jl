@@ -59,6 +59,28 @@ const inverse = VisualGeometryOptimization.inverse
     @test isapprox(jacr, fdjacobian(rotr); rtol=1e-6)
     @test isapprox(jacl, fdjacobian(rotl); rtol=1e-6)
 
+    # Test unit quaternions
+    @test UnitQuaternion().v == SVector(0., 0., 0., 1.)
+    @test UnitQuaternion(1, 2, 3, 4).v ≈ SVector(1., 2., 3., 4.) / sqrt(30)
+    @test eltype(UnitQuaternion(1f0, 2f0, 3f0, 4f0).v) == Float32
+    @test Rotation3DR(UnitQuaternion()).m == I
+    q = UnitQuaternion(0.3, -0.5, 0.2, 0.7)
+    @test nvars(q) === static(3)
+    @test Rotation3DR(q).m ≈ Rotation3DR(UnitQuaternion(-q.v)).m
+    @test Rotation3DL(q).m == Rotation3DR(q).m
+    for scale in (1e-6, 1e-4, 1.0, 3.0) # Either side of the Taylor series' threshold
+        δ = scale * normalize(SVector(0.4, -0.7, 0.2))
+        @test norm(update(q, δ).v) ≈ 1
+        @test Rotation3DR(update(q, δ)).m ≈ update(Rotation3DR(q), δ).m
+        @test update(update(q, δ), -δ).v ≈ q.v
+        @test update(q, vcat(SVector(9., 9.), δ), 3).v == update(q, δ).v
+    end
+    # The update's derivative at zero: finite, half an orthonormal basis of the sphere's tangent space, and the finite difference's
+    jacq = ForwardDiff.jacobian(δ -> update(q, δ).v, zeros(SVector{3}))
+    @test jacq' * jacq ≈ I / 4
+    @test norm(q.v' * jacq) < 1e-15
+    @test jacq ≈ reduce(hcat, (update(q, 1e-6 * e).v - update(q, -1e-6 * e).v) / 2e-6 for e in eachcol(SMatrix{3, 3, Float64}(I))) rtol=1e-8
+
     # Test poses
     updatevec = zeros(6)
     pose = update(Pose3D(rotr, point), updatevec)
@@ -70,7 +92,7 @@ const inverse = VisualGeometryOptimization.inverse
     @test getvec(pose * (inverse(posee) * point)) ≈ getvec(point)
 
     # A zero update leaves every geometry type unchanged
-    for x in (Point3D(0.3, -0.2, 1.5), Rotation3DR(0.1, 0.2, -0.3), Rotation3DL(-0.2, 0.4, 0.1), UnitVec3D(0.3, -0.2, 1.5),
+    for x in (Point3D(0.3, -0.2, 1.5), Rotation3DR(0.1, 0.2, -0.3), Rotation3DL(-0.2, 0.4, 0.1), UnitVec3D(0.3, -0.2, 1.5), UnitQuaternion(),
               Pose3D(0.1, 0.2, -0.3, 1., 2., 3.), UnitPose3D(Rotation3DR(0.1, 0.2, -0.3), UnitVec3D(0.3, -0.2, 1.5)),
               EffPose3D(0.1, 0.2, -0.3, 1., 2., 3.))
         @test flatten(update(x, zeros(dynamic(nvars(x))))) == flatten(x)

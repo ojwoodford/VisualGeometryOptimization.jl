@@ -36,7 +36,7 @@ using VisualGeometryOptimization, StaticArrays, Static, LinearAlgebra, Test
         @test again.niterations == result.niterations == fresh.niterations
     end
 
-    # align: the one-call form; a lower warp; one patch given as a matrix
+    # align: the one-call form; a lower warp; one patch
     warp, _ = align(source, target, dense_patches(region), start; jacobian = ESMJacobian())
     @test cornererror(warp) < 0.05
     T = SMatrix{3, 3}(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 2.3, -1.7, 1.0)

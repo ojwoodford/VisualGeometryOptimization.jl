@@ -65,7 +65,7 @@ end
         # Features and layouts
         X, dir, gradmag = extract_edgelets(img; mingradmag = 1, mask = trues(size(img)))
         compute_order(X, log1p.(gradmag), 5)
-        isempty(dir) || edgelet_patch(X[:, 1], dir[:, 1])
+        isempty(dir) || edgelet_patch(X[1], dir[1])
         dso_patch(SVector(20.3, 21.7))
 
         # Patch alignment

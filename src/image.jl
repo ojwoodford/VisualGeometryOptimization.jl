@@ -9,12 +9,15 @@ ImageScale(xoff::T, yoff::T, scale::T) where T = ImageScale(SVector(xoff, yoff),
 ImageScale(offset::SVector{2, T}) where T = ImageScale(offset, offset[1])
 
 # The scale of an image halved by 2 x 2 averaging: with 1-based pixel centres, the fine pixel coordinate p maps to the
-# coarse one p / 2 + 1 / 4 (as MATLAB's directAlignHierarchical.m)
+# coarse one p / 2 + 1 / 4
 halfsize(imscale::ImageScale{T}) where T = ImageScale(imscale.offset .* T(0.5) .+ T(0.25), imscale.scale * T(0.5))
 
 # Pixel to scale-invariant image coordinate conversion
 image2pixel(imscale::ImageScale, x) = x .* imscale.scale .+ imscale.offset
 pixel2image(imscale::ImageScale, x) = (x .- imscale.offset) .* imscale.invscale
+# Of each of a vector of points
+image2pixel(imscale::ImageScale, X::AbstractVector{<:StaticVector{2}}) = [image2pixel(imscale, x) for x in X]
+pixel2image(imscale::ImageScale, X::AbstractVector{<:StaticVector{2}}) = [pixel2image(imscale, x) for x in X]
 pixel2image(imscale::ImageScale, x, W) = ((x .- imscale.offset) .* imscale.invscale, W .* imscale.scale)
 
 # Deprecated (version 2.1 and earlier): the conversions given half the image size, `halfimsz`, as offset and scale
