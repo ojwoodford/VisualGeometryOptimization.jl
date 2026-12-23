@@ -4,7 +4,7 @@ module VisualGeometryOptimization
 export Rotation3DR, Rotation3DL, Point3D, Pose3D, EffPose3D, UnitVec3D, UnitPose3D, UnitQuaternion # 3D geometry variable types
 export SimpleCamera, NoDistortionCamera, ExtendedUnifiedCamera, BarrelDistortion, EULensDistortion # Camera sensor & lens variable types
 export HomographyWarp, AffineWarp, ShiftRotateScaleWarp, TranslationWarp # Warp variable types
-export ImageScale, Image, ImagePyramid, getlevel # Image variable types
+export ImageScale, Image, ImagePyramid # Image variable types
 # Functions
 export transform, fourpointhomography, rodrigues, invrodrigues, project, proj2rot # Multi-view geometry helper functions
 export ideal2image, image2ideal, ideal2distorted, distorted2ideal, convertlens # Camera and lens transformations

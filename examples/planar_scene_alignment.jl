@@ -132,7 +132,7 @@ function alignplanarscene(images::AbstractVector{<:AbstractMatrix}, focal::Real;
     variables = Variable[camera; fill(Pose3D(), n); plane]
     levels = []
     for l in nlevels:-1:finest
-        source = getlevel(pyramids[planeimage], l)
+        source = pyramids[planeimage].level[l]
         warp = levelwarp(nlevels - l + 1)
         makepatch(X, kernel) = PhotometricPatch(source, pixel2image(source.imscale, X); level = l, warp, kernel, jacobian)
         patches = l == nlevels ? [makepatch(wholeimage(size(source)), NoRobust())] : [makepatch(X, kernel) for X in levelpatches(baseimage(source), nedgelets)]
@@ -187,7 +187,7 @@ end
 function overlayfigure(images, planeimage, result)
     level = result.levels[end].level
     c = imagecentre(images[planeimage])
-    ims = [getlevel(ImagePyramid(Image(im, c[1], c[2], 1.0; fill = sum(im) / length(im)); nlevels = level), level) for im in images]
+    ims = [ImagePyramid(Image(im, c[1], c[2], 1.0; fill = sum(im) / length(im)); nlevels = level).level[level] for im in images]
     others = setdiff(eachindex(images), planeimage)
     panel(i, warp, title) = plot(overlay(ims[planeimage], ims[i], warp); title, titlefontsize = 10, framestyle = :none, legend = false)
     warp(i) = HomographyWarp(planehomography(result.camera, result.poses[planeimage], result.poses[i], result.plane))

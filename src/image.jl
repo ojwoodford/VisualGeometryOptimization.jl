@@ -113,70 +113,42 @@ end
 halfsizetaps(i, n) = (max(2i - 2, 1), 2i - 1, min(2i, n), min(2i + 1, n))
 halfsizefilter(a, b, c, d) = ((a + d) + 3 * (b + c)) / 8
 
-# An image pyramid: its levels are given by getlevel(pyramid, level), and their number by length(pyramid)
-abstract type AbstractImagePyramid end
-
 """
     ImagePyramid(image::Image; nlevels)
 
-The pyramid of an image: level 1 is the image, and each other level is the [`halfsize`](@ref) of the one before, in the same
-image coordinates. There are `nlevels` levels (`length(pyramid)`); by default, as many as keep the smaller side at about 32
-pixels or more.
-
-The levels are computed when first asked for, with [`getlevel`](@ref), then kept: a level that is never used costs nothing.
+The pyramid of an image, a vector of [`Image`](@ref)s, `level`: `level[1]` is the image, and each other level is the
+[`halfsize`](@ref) of the one before, in the same image coordinates. There are `nlevels` levels; by default, as many as keep
+the smaller side at about 32 pixels or more.
 """
-mutable struct ImagePyramid{TI, TS} <: AbstractImagePyramid
-    const levels::Vector{Image{TI, TS}} # Of which the first nbuilt are computed
-    const lock::ReentrantLock           # Held to compute levels
-    @atomic nbuilt::Int
+struct ImagePyramid{TI, TS}
+    level::Vector{Image{TI, TS}}
     function ImagePyramid(image::Image{TI, TS}; nlevels::Integer = max(floor(Int, log2(minimum(size(image))) - 4), 1)) where {TI, TS}
         nlevels >= 1 || throw(ArgumentError("nlevels must be at least 1"))
-        # The coarsest level must have at least 2 pixels a side, to be interpolated
-        nlevels == 1 || cld(minimum(size(image)), big(2)^(nlevels - 1)) >= 2 || throw(ArgumentError("an image of size $(size(image)) is too small for $nlevels levels"))
-        levels = Vector{Image{TI, TS}}(undef, nlevels)
-        levels[1] = image
-        return new{TI, TS}(levels, ReentrantLock(), 1)
+        level = [image]
+        for i in 2:nlevels
+            minimum(size(level[end])) > 2 || throw(ArgumentError("an image of size $(size(image)) is too small for $nlevels levels")) # Halved, too small to interpolate
+            push!(level, halfsize(level[end]))
+        end
+        return new{TI, TS}(level)
     end
-end
-Base.length(pyramid::ImagePyramid) = length(pyramid.levels)
-Base.show(io::IO, pyramid::ImagePyramid) = print(io, "ImagePyramid of ", length(pyramid), " levels, the first ", join(size(pyramid.levels[1]), " × "))
-
-"""
-    getlevel(pyramid::ImagePyramid, level::Integer)
-
-The [`Image`](@ref) that is the given level of a pyramid, 1 being the full-size image. It is computed, with any finer levels
-that haven't been, the first time that it is asked for. Can be called from several threads at once.
-"""
-function getlevel(pyramid::ImagePyramid, level::Integer)
-    1 <= level <= length(pyramid) || throw(BoundsError(pyramid, level))
-    level <= (@atomic :acquire pyramid.nbuilt) || buildlevels!(pyramid, level)
-    return @inbounds pyramid.levels[level]
-end
-@noinline function buildlevels!(pyramid::ImagePyramid, level::Integer)
-    @lock pyramid.lock for i in (@atomic pyramid.nbuilt)+1:level
-        pyramid.levels[i] = halfsize(pyramid.levels[i-1])
-        @atomic :release pyramid.nbuilt = i # Only now may other threads read it
-    end
-    return nothing
 end
 
 # An image whose coordinates are x' with x = s x' + c: the same pixels, with the scale composed
 rescaled(image::Image, s, c) = Image(image.iminterpolator, ImageScale(image2pixel(image.imscale, c), s * image.imscale.scale))
 
 # A pyramid seen in the coordinates x' with x = s x' + c, sharing its levels. The pyramid can be replaced, by another of its type
-mutable struct RescaledPyramid{P <: ImagePyramid} <: AbstractImagePyramid
+mutable struct RescaledPyramid{P <: ImagePyramid}
     pyramid::P
     const s::Float64
     const c::SVector{2, Float64}
 end
-Base.length(pyramid::RescaledPyramid) = length(pyramid.pyramid)
-getlevel(pyramid::RescaledPyramid, level::Integer) = rescaled(getlevel(pyramid.pyramid, level), pyramid.s, pyramid.c)
 
 # The pyramid level on which points `spacing` apart, in image coordinates, are closest to one pixel apart (in ratio, so
 # the level changes at a factor of sqrt(2)); `default` if the spacing is zero or not finite
-function nearestlevel(pyramid::AbstractImagePyramid, spacing::Real, default::Integer)
+function nearestlevel(pyramid::ImagePyramid, spacing::Real, default::Integer)
     0 < spacing < Inf || return Int(default)
     # Clamped before it is rounded, as the logarithm can be infinite
-    return round(Int, clamp(1 + log2(spacing * getlevel(pyramid, 1).imscale.scale), 1, length(pyramid)))
+    return round(Int, clamp(1 + log2(spacing * pyramid.level[1].imscale.scale), 1, length(pyramid.level)))
 end
+nearestlevel(pyramid::RescaledPyramid, spacing::Real, default::Integer) = nearestlevel(pyramid.pyramid, spacing * pyramid.s, default)
 nearestlevel(::Image, ::Real, default::Integer) = Int(default) # One image: there is no choice

@@ -65,15 +65,15 @@ using VisualGeometryOptimization, OptimizationVariableInterface, StaticArrays, S
 
     # Patches of pyramid level 2, of the source's level 2, sample level 2 of each target: as an alignment of that level alone
     for normalize in (false, true)
-        alignment = PatchAlignment(getlevel(spyramid, 2), dense_patches(region, static(6)); level = 2, normalize)
+        alignment = PatchAlignment(spyramid.level[2], dense_patches(region, static(6)); level = 2, normalize)
         warp, result = align!(alignment, tpyramid, start)
-        warplevel, resultlevel = align(getlevel(spyramid, 2), getlevel(tpyramid, 2), dense_patches(region, static(6)), start; normalize)
+        warplevel, resultlevel = align(spyramid.level[2], tpyramid.level[2], dense_patches(region, static(6)), start; normalize)
         @test warp == warplevel
         @test result.bestcost == resultlevel.bestcost
         @test cornererror(warp) < cornererror(start) / 4
         # A target without that level: the closest it has, or an error if the patches' level is to be sampled
         @test cornererror(align!(alignment, ImagePyramid(target; nlevels = 1), start)[1]) < cornererror(start) / 4
-        fixed = PatchAlignment(getlevel(spyramid, 2), dense_patches(region, static(6)); level = 2, normalize, selectlevel = false)
+        fixed = PatchAlignment(spyramid.level[2], dense_patches(region, static(6)); level = 2, normalize, selectlevel = false)
         @test align!(fixed, tpyramid, start)[1] == warp
         @test_throws ArgumentError align!(fixed, ImagePyramid(target; nlevels = 1), start)
     end

@@ -53,8 +53,8 @@ function PatchAlignment(source::Image, patches::AbstractVector{<:PatchPoints}; l
     T, Tinv = pretransform(patches, normalize)
     s, c = Tinv[1, 1], Tinv[SOneTo(2), 3]
     level >= 1 || throw(ArgumentError("level must be at least 1"))
-    # The pyramid the residuals share: of the source, until align! is given a target
-    target = RescaledPyramid(ImagePyramid(source), s, c)
+    # The pyramid the residuals share: only the source, until align! is given a target
+    target = RescaledPyramid(ImagePyramid(source; nlevels = 1), s, c)
     source = rescaled(source, s, c)
     residuals = [PhotometricResidual(PhotometricPatch(source, transformpoints(T, p), 1; level, warp, jacobian, kernel, cost), target) for p in patches]
     model = Model(typeof(warp), eltype(residuals))
@@ -88,7 +88,7 @@ target image coordinates), and return the final warp (the best found, of the sam
 SecondOrderOptimization's `OptimizationResult` (`startcost`, `bestcost`, `niterations`, `termination`, timings and
 counts). The alignment's patches, model and workspace are reused: this sets the pyramid that the residuals
 share to the target (a reference, no copy of pixels), the start, and the level that each patch samples (once: it is
-constant during the optimization, see [`selectlevels!`](@ref)), and builds nothing but the levels of the target that are sampled and not yet computed. It modifies the alignment's warp variable, its workspace and the buffers of
+constant during the optimization, see [`selectlevels!`](@ref)), and builds nothing. It modifies the alignment's warp variable, its workspace and the buffers of
 its dynamic patches, none of which carries over to the next call. The optimizer is given no callback (SecondOrderOptimization's `nullcallback`), so the solve
 precompiled for each warp type (src/precompile.jl) serves every caller.
 """
@@ -96,7 +96,7 @@ function align!(alignment::PatchAlignment{W, M, P}, target::ImagePyramid, warp::
     T = alignment.pretransform
     model = alignment.model
     typeof(target) === P || throw(ArgumentError("the target is an $(typeof(target)), not of the source's type $P"))
-    alignment.selectlevel || length(target) >= alignment.level || throw(ArgumentError("the target pyramid has no level $(alignment.level)"))
+    alignment.selectlevel || length(target.level) >= alignment.level || throw(ArgumentError("the target pyramid has no level $(alignment.level)"))
     alignment.target.pyramid = target
     model.variables[1] = W(T * warp.mat * inv(T))
     alignment.selectlevel && selectlevels!(model)
