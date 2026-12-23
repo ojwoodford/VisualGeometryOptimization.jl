@@ -21,7 +21,7 @@ allocations(f::F, args::Vararg{Any, N}) where {F, N} = (f(args...); @allocated f
     for (name, points) in (("static", dense_patches(region, static(6))[11]), ("edgelet", edgelet_patch(SVector(70.2, 50.6), SVector(0.6, 0.8))), ("dynamic", dense_patches(region)))
         @testset "$name" begin
             res = NCCPatchResidual(source, points, source, 1)
-            N = size(points, 2)
+            N = points isa StaticMatrix ? size(points, 2) : length(points)
             @test nres(res) == N
             @test (nres(res) isa StaticInt) == (points isa StaticMatrix)
             @test ndeps(res) == static(1)
@@ -189,7 +189,7 @@ end
     points = dense_patches(SVector(60, 40, 67, 47), static(6))[1]
     vars = (camera1, camera2, pose, plane)
     for jacobian in (ForwardJacobian(), InverseJacobian(), ESMJacobian())
-        static_, dynamic_ = (PlanarPatchResidual{typeof(vars)}(NCCPatch(source, X; jacobian), source, twocameras, 1:4) for X in (points, Matrix(points)))
+        static_, dynamic_ = (PlanarPatchResidual{typeof(vars)}(NCCPatch(source, X; jacobian), source, twocameras, 1:4) for X in (points, [points[:, i] for i in 1:36]))
         @test nres(dynamic_) == 36
         @test computeresidual(dynamic_, vars...) ≈ computeresidual(static_, vars...)
         for flags in (static(15), static(12), static(1))

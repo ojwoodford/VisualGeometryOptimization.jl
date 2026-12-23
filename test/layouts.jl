@@ -4,16 +4,16 @@ using VisualGeometryOptimization, StaticArrays, Static, Test
     # Dense: a 49 x 49-pixel region (x2 - x1 = 49) holds the 48 x 48 grid of pixel corners inside pixels x1 to x2 - 1
     region = SVector(101, 201, 150, 250)
     X = dense_patches(region)
-    @test X isa Matrix{Float64}
-    @test size(X) == (2, 48 * 48)
-    @test X[:, 1] == [101.5, 201.5] # Between pixels 101 and 102, rows 201 and 202
-    @test X[:, 2] == [101.5, 202.5] # y varies fastest
-    @test X[:, 49] == [102.5, 201.5]
-    @test X[:, end] == [148.5, 248.5] # Between pixels 148 and 149 (= x2 - 1), the last pixel of the region
-    @test sort(unique(X[1, :])) == collect(101.5:148.5)
-    @test sort(unique(X[2, :])) == collect(201.5:248.5)
+    @test X isa Vector{SVector{2, Float64}}
+    @test length(X) == 48 * 48
+    @test X[1] == [101.5, 201.5] # Between pixels 101 and 102, rows 201 and 202
+    @test X[2] == [101.5, 202.5] # y varies fastest
+    @test X[49] == [102.5, 201.5]
+    @test X[end] == [148.5, 248.5] # Between pixels 148 and 149 (= x2 - 1), the last pixel of the region
+    @test sort(unique(first.(X))) == collect(101.5:148.5)
+    @test sort(unique(last.(X))) == collect(201.5:248.5)
     # A rectangular region, drawn by hand: pixels 1 to 4 across, 1 to 3 down, so corners at x = 1.5:3.5, y = 1.5:2.5
-    @test dense_patches(SVector(1, 1, 5, 4)) == [1.5 1.5 2.5 2.5 3.5 3.5; 1.5 2.5 1.5 2.5 1.5 2.5]
+    @test dense_patches(SVector(1, 1, 5, 4)) == [[1.5, 1.5], [1.5, 2.5], [2.5, 1.5], [2.5, 2.5], [3.5, 1.5], [3.5, 2.5]]
 
     # Blocks, ordered as the grid reshaped and permuted
     for B in (2, 3, 4, 6, 8)
@@ -21,7 +21,7 @@ using VisualGeometryOptimization, StaticArrays, Static, Test
         @test P isa Vector{SMatrix{2, B * B, Float64, 2 * B * B}}
         @test length(P) == (48 ÷ B)^2
         nb = 48 ÷ B
-        M = reshape(permutedims(reshape(X, 2, B, nb, B, nb), (1, 2, 4, 3, 5)), 2, B * B, :)
+        M = reshape(permutedims(reshape(stack(X), 2, B, nb, B, nb), (1, 2, 4, 3, 5)), 2, B * B, :)
         @test all(P[k] == M[:, :, k] for k in eachindex(P))
     end
     @test dense_patches(SVector(1, 1, 6, 6), static(2))[2] == [1.5 1.5 2.5 2.5; 3.5 4.5 3.5 4.5] # The block below the first

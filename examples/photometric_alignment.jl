@@ -86,9 +86,9 @@ end
 function edgeletblocks(image::AbstractMatrix, C::AbstractMatrix, n::Integer)
     mask = [inpolygon(x, y, C) for y in axes(image, 1), x in axes(image, 2)]
     X, dir, gradmag = extract_edgelets(image; mingradmag = 1, mask) # Intensities 0 to 255
-    patches = [edgelet_patch(X[:, i], dir[:, i]) for i in axes(X, 2)]
+    patches = edgelet_patch.(X, dir)
     keep = findall(P -> all(1 .< P .< SVector(size(image, 2), size(image, 1))), patches)
-    return patches[keep[compute_order(X[:, keep], log1p.(gradmag[keep]), n)]]
+    return patches[keep[compute_order(X[keep], log1p.(gradmag[keep]), n)]]
 end
 
 # The patches of a level for the `features` setting: dense blocks; or, for :edgelets, the

@@ -1,6 +1,6 @@
-# Sample layouts: the points, in a source image, at which a photometric residual samples it. A patch is a 2 x N matrix
-# of points (x, y) (x the column, 1-based, pixel centres at integers, as `sample`), static for the small patches and
-# a Matrix for a whole region.
+# Sample layouts: the points, in a source image, at which a photometric residual samples it. The points are (x, y)
+# (x the column, 1-based, pixel centres at integers, as `sample`). A small patch is a static 2 x N matrix of them, and a
+# whole region a Vector of SVectors.
 
 """
     EDGELET_OFFSETS
@@ -32,7 +32,7 @@ right corners, as VisualGeometryDatasets' image-align regions): the pixel corner
 
 so a 49 × 49-pixel region (`x2 - x1 = 49`) holds a 48 × 48 grid.
 
-With one argument, the whole grid is one patch, a `2 × N` `Matrix{Float64}` (for global NCC). With `blocklen = static(n)`,
+With one argument, the whole grid is one patch, a `Vector{SVector{2, Float64}}` (for global NCC). With `blocklen = static(n)`,
 the grid is split into blocks of `n × n` points (`n` must divide the number of points on each side), each a `2 × n²`
 `SMatrix`, returned as a `Vector`. Within a patch, `y` varies fastest, then `x`; the
 blocks are ordered likewise, down the columns of blocks first.
@@ -40,14 +40,7 @@ blocks are ordered likewise, down the columns of blocks first.
 function dense_patches(region::AbstractVector{<:Integer})
     xs = regionsamples(region[1], region[3])
     ys = regionsamples(region[2], region[4])
-    X = Matrix{Float64}(undef, 2, length(xs) * length(ys))
-    i = 0
-    for x in xs, y in ys
-        i += 1
-        X[1, i] = x
-        X[2, i] = y
-    end
-    return X
+    return [SVector{2, Float64}(x, y) for x in xs for y in ys]
 end
 function dense_patches(region::AbstractVector{<:Integer}, ::StaticInt{B}) where B
     xs = regionsamples(region[1], region[3])

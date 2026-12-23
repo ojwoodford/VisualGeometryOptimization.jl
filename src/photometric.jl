@@ -10,8 +10,8 @@ struct NCCTag end
     return :(SVector{$K, ForwardDiff.Dual{NCCTag, $T, $K}}($(duals...)))
 end
 
-# Sample an image at the columns of a static matrix of points, returning an SVector, or at the columns of a dynamic
-# matrix, into a vector
+# Sample an image at the columns of a static matrix of points, returning an SVector, or at a vector of points, into a
+# vector
 @inline sampleat(image::Image, X::StaticMatrix{2, N}) where N = SVector(ntuple(i -> sample(image, X[:, i]), Val(N)))
 # An image sampled at a dual warp's transform of the columns of a static matrix of points (for the Jacobian), in chunks of
 # 8 points (beyond 16 points): the transform of the whole matrix at once is one expression over every point and every partial, which LLVM
@@ -26,9 +26,10 @@ end
 end
 # A chunk's transform and samples, out of line: compiled once per chunk size
 @noinline warpsamplechunk(image::Image, warp, Xc::StaticMatrix{2, L}) where L = sampleat(image, transform(warp, Xc))
-function sampleat!(out::AbstractVector, image::Image, warp, X::AbstractMatrix)
-    @inbounds for i in axes(X, 2)
-        out[i] = sample(image, transform(warp, SVector(X[1, i], X[2, i])))
+function sampleat!(out::AbstractVector, image::Image, warp, X::Vector{SVector{2, Float64}})
+    indices = eachindex(out, X) # Checks the lengths
+    @inbounds for i in indices
+        out[i] = sample(image, transform(warp, X[i]))
     end
     return out
 end
@@ -63,7 +64,7 @@ samples that level of a target pyramid.
 
 `points` are the patch's points in the source image, `(x, y)` as [`sample`](@ref): a `2 × N` `SMatrix` (a static
 residual length, for small patches, such as those of [`edgelet_patch`](@ref) or the blocks of [`dense_patches`](@ref))
-or a `2 × N` `Matrix` (a run-time length, for a large patch such as a whole region). The source is sampled there once,
+or a vector of `N` `SVector{2}`s (a run-time length, for a large patch such as a whole region). The source is sampled there once,
 when the patch is built, and normalized to zero mean and unit norm (FastNorm's `mean0norm1!!`).
 
 `varind` is the index of the warp variable in the model, `warp` gives its type, and `kernel` is the robust kernel.
@@ -74,7 +75,7 @@ A dynamic patch owns the buffers its residual is evaluated into, so residuals of
 evaluated concurrently.
 """
 struct NCCPatch{C<:AbstractJacobianStrategy, W, P, V, K, J, B}
-    points::P   # Source points, 2 x N (static or dynamic)
+    points::P   # Source points: a static 2 x N matrix, or a Vector of SVectors (a dynamic patch)
     source::V   # Normalized source samples
     level::Int  # The pyramid level sampled
     varind::Int # Index of the warp variable
@@ -89,10 +90,9 @@ function NCCPatch(source::Image, points::StaticMatrix{2, N}, varind::Integer = 1
     Jinv = storedjacobian(jacobian, Jinv)
     return NCCPatch{typeof(jacobian), typeof(warp), typeof(X), typeof(values), typeof(kernel), typeof(Jinv), Nothing}(X, values, level, varind, kernel, Jinv, nothing)
 end
-function NCCPatch(source::Image, points::AbstractMatrix, varind::Integer = 1; level::Integer = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian::AbstractJacobianStrategy = ForwardJacobian())
-    size(points, 1) == 2 || throw(DimensionMismatch("points must be a 2 × N matrix"))
-    X = Matrix{Float64}(points)
-    N = size(X, 2)
+function NCCPatch(source::Image, points::AbstractVector{<:StaticVector{2}}, varind::Integer = 1; level::Integer = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian::AbstractJacobianStrategy = ForwardJacobian())
+    X = Vector{SVector{2, Float64}}(points)
+    N = length(X)
     K = dynamic(nvars(warp))
     buffers = (duals = Vector{ForwardDiff.Dual{NCCTag, Float64, K}}(undef, N), res = Vector{Float64}(undef, N), jac = Matrix{Float64}(undef, N, K))
     # The source's samples, normalized, and their Jacobian at the identity warp
@@ -128,7 +128,7 @@ struct NCCPatchResidual{C, W, P, V, I, K, J, B} <: AbstractResidual
     patch::NCCPatch{C, W, P, V, K, J, B}
     target::I # Target pyramid or image
 end
-NCCPatchResidual(source::Image, points::AbstractMatrix, target::Union{ImagePyramid, Image}, varind::Integer; kwargs...) = NCCPatchResidual(NCCPatch(source, points, varind; kwargs...), target)
+NCCPatchResidual(source::Image, points::AbstractVecOrMat, target::Union{ImagePyramid, Image}, varind::Integer; kwargs...) = NCCPatchResidual(NCCPatch(source, points, varind; kwargs...), target)
 
 # The image a residual samples: its patch's level of the target
 targetimage(res::NCCPatchResidual) = targetimage(res.target, res.patch.level)
@@ -142,7 +142,7 @@ storedjacobian(::ForwardJacobian, _) = nothing
 storedjacobian(::AbstractJacobianStrategy, J) = J
 
 const StaticNCCPatchResidual{C, W} = NCCPatchResidual{C, W, <:StaticMatrix}
-const DynamicNCCPatchResidual{C, W} = NCCPatchResidual{C, W, <:Matrix}
+const DynamicNCCPatchResidual{C, W} = NCCPatchResidual{C, W, <:Vector}
 
 ndeps(::NCCPatchResidual) = static(1)
 nres(::NCCPatchResidual{C, W, <:StaticMatrix{2, N}}) where {C, W, N} = static(N)

@@ -64,8 +64,8 @@ patchresidual(patch, target, varind) = PlanarPatchResidual{Tuple{Camera, Pose, P
 # edge), the strongest edgelets spread out over the image, if it has as many, otherwise 8 × 8 blocks
 function levelpatches(image::AbstractMatrix, nedgelets)
     X, dir, gradmag = extract_edgelets(image; mingradmag = 1) # Intensities 0 to 255
-    size(X, 2) >= nedgelets || return imageblocks(size(image))
-    return [edgelet_patch(X[:, i], dir[:, i]) for i in compute_order(X, log1p.(gradmag), nedgelets)]
+    length(X) >= nedgelets || return imageblocks(size(image))
+    return [edgelet_patch(X[i], dir[i]) for i in compute_order(X, log1p.(gradmag), nedgelets)]
 end
 # The 8 × 8 blocks of points, 2 pixels apart, that cover an image
 function imageblocks((h, w)::Tuple)
@@ -77,7 +77,7 @@ end
 # The whole of an image, but for a border of 10% of its width, as one patch
 function wholeimage((h, w)::Tuple)
     border = round(Int, 0.1 * w)
-    return stack(SVector{2, Float64}(x, y) for x in 1+border:w-border for y in 1+border:h-border)
+    return [SVector{2, Float64}(x, y) for x in 1+border:w-border for y in 1+border:h-border]
 end
 
 # The pyramid of an image, with `nlevels` levels, each half the size of the one before (ImagePyramid's own stops at a

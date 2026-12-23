@@ -1,12 +1,17 @@
 # Aligning a set of source patches to a target image pyramid by optimizing one warp
 
+# The points of a patch, as an NCCPatch takes
+const PatchPoints = Union{StaticMatrix{2}, AbstractVector{<:StaticVector{2}}}
+eachpoint(p::StaticMatrix{2, N}) where N = ntuple(i -> p[:, i], Val(N))
+eachpoint(p::AbstractVector) = p
+
 """
     PatchAlignment(source::Image, patches; level = 1, warp = HomographyWarp(), jacobian = ForwardJacobian(),
                    kernel = NoRobust(), normalize = false, maxiters = 100, reldcost = 1e-4, dstep = 1e-6, maxstall = 3,
                    options = OptimizationOptions(; iterator = :dogleg, maxiters, reldcost, dstep, maxstall))
 
-The alignment of `patches` (a vector of `2 × N` matrices of points in the source image, as [`dense_patches`](@ref),
-[`edgelet_patch`](@ref) or [`dso_patch`](@ref) give, or one such matrix) to any target pyramid: an NLLSModel `Model`
+The alignment of `patches` (a vector of patches of points in the source image, each as an [`NCCPatch`](@ref) takes and as
+[`dense_patches`](@ref), [`edgelet_patch`](@ref) or [`dso_patch`](@ref) give; or one such patch) to any target pyramid: an NLLSModel `Model`
 with one warp variable, of the type of `warp`, and an [`NCCPatchResidual`](@ref) per patch (an [`NCCPatch`](@ref), with
 the given `jacobian` and robust `kernel`), with the workspace and options to optimize it. The patches are of pyramid
 level `level`: `source` is the source image at that level, sampled once, here, and [`align!`](@ref) samples that level
@@ -36,7 +41,7 @@ struct PatchAlignment{W, M, P, WS, O}
     options::O
     pretransform::SMatrix{3, 3, Float64, 9} # T: image to optimization coordinates
 end
-function PatchAlignment(source::Image, patches::AbstractVector{<:AbstractMatrix}; level::Integer = 1, warp = HomographyWarp(),
+function PatchAlignment(source::Image, patches::AbstractVector{<:PatchPoints}; level::Integer = 1, warp = HomographyWarp(),
                         jacobian::AbstractJacobianStrategy = ForwardJacobian(), kernel = NoRobust(), normalize::Bool = false,
                         maxiters::Integer = 100, reldcost::Real = 1e-4, dstep::Real = 1e-6, maxstall::Integer = 3,
                         options::OptimizationOptions = OptimizationOptions(; iterator = :dogleg, maxiters, reldcost, dstep, maxstall))
@@ -57,20 +62,20 @@ function PatchAlignment(source::Image, patches::AbstractVector{<:AbstractMatrix}
     workspace = ModelWorkspace(model, options; numthreads = static(1))
     return PatchAlignment{typeof(warp), typeof(model), typeof(target), typeof(workspace), typeof(options)}(model, target, level, workspace, options, T)
 end
-PatchAlignment(source::Image, patch::AbstractMatrix; kwargs...) = PatchAlignment(source, [patch]; kwargs...)
+PatchAlignment(source::Image, patch::PatchPoints; kwargs...) = PatchAlignment(source, [patch]; kwargs...)
 
 # The pretransform that centres the points on their mean and scales them to unit root-mean-square distance from it
 function pretransform(patches, normalize::Bool)
     normalize || return SMatrix{3, 3, Float64}(I), SMatrix{3, 3, Float64}(I)
-    n = sum(p -> size(p, 2), patches)
-    c = sum(p -> SVector(sum(view(p, 1, :)), sum(view(p, 2, :))), patches) / n
-    s = sqrt(sum(p -> sum(i -> sum(abs2, SVector(p[1, i], p[2, i]) - c), axes(p, 2)), patches) / n)
+    n = sum(p -> length(eachpoint(p)), patches)
+    c = sum(p -> sum(eachpoint(p)), patches) / n
+    s = sqrt(sum(p -> sum(x -> sum(abs2, x - c), eachpoint(p)), patches) / n)
     T = SMatrix{3, 3, Float64}(1 / s, 0.0, 0.0, 0.0, 1 / s, 0.0, -c[1] / s, -c[2] / s, 1.0)
     Tinv = SMatrix{3, 3, Float64}(s, 0.0, 0.0, 0.0, s, 0.0, c[1], c[2], 1.0)
     return T, Tinv
 end
 transformpoints(T, p::StaticMatrix{2}) = T[SOneTo(2), SOneTo(2)] * p .+ T[SOneTo(2), 3]
-transformpoints(T, p::AbstractMatrix) = T[SOneTo(2), SOneTo(2)] * p .+ T[SOneTo(2), 3]
+transformpoints(T, p::AbstractVector) = [T[SOneTo(2), SOneTo(2)] * x + T[SOneTo(2), 3] for x in p]
 # An image whose coordinates are x' with x = s x' + c: the same pixels, with the scale composed
 rescaled(image::Image, s, c) = Image(image.iminterpolator, ImageScale(image2pixel(image.imscale, c), s * image.imscale.scale))
 

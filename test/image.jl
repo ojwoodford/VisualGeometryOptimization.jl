@@ -64,6 +64,12 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
     end
     @test image2pixel(halfsize(ImageScale(2.0, -1.0, 1.5)), SVector(10.0, 20.0)) ≈ image2pixel(ImageScale(2.0, -1.0, 1.5), SVector(10.0, 20.0)) ./ 2 .+ 0.25
 
+    # The coordinate conversions of a vector of points are those of each point
+    points = [SVector(10.0, 20.0), SVector(-3.0, 4.5), SVector(0.0, 7.0)]
+    imscale = ImageScale(2.0, -1.0, 1.5)
+    @test image2pixel(imscale, points) == [image2pixel(imscale, x) for x in points]
+    @test pixel2image(imscale, image2pixel(imscale, points)) ≈ points
+
     # The pyramid keeps the fill value
     @test sample(halfsize(Image(rand(8, 8), 0.0, 0.0, 1.0; fill = -100)), SVector(0.0, 1.0)) == -100.0
 end
