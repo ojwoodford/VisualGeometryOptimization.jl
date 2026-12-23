@@ -61,10 +61,10 @@ function inpolygon(x, y, C::AbstractMatrix)
     return inside
 end
 
-# Patches are extracted from one level of the source's pyramid, in that level's pixel coordinates, as MATLAB's
-# extract_dense, extract_sparse and extract_max (image-align/features), given the region's corners there
+# Patches are extracted from one level of the source's pyramid, in that level's pixel coordinates, given the region's
+# corners there
 
-# Dense blocks (extract_dense): the pixels at least blocklen / 2 from the image's border whose centre is inside the region,
+# Dense blocks: the pixels at least blocklen / 2 from the image's border whose centre is inside the region,
 # on the one of the blocklen² phases of the pixel grid that has the most of them, each the centre of a blocklen ×
 # blocklen block of points between the pixels
 denseblocks(size::Tuple, C::AbstractMatrix, blocklen::Integer) = denseblocks(size, C, Val(blocklen))
@@ -82,7 +82,7 @@ function denseblocks((h, w)::Tuple, C::AbstractMatrix, ::Val{L}) where L
             end) for (x, y) in centres if phase((x, y)) == best]
 end
 
-# Edgelets (extract_sparse): those in the region whose patch is inside the image, the n strongest and most spread out
+# Edgelets: those in the region whose patch is inside the image, the n strongest and most spread out
 function edgeletblocks(image::AbstractMatrix, C::AbstractMatrix, n::Integer)
     mask = [inpolygon(x, y, C) for y in axes(image, 1), x in axes(image, 2)]
     X, dir, gradmag = extract_edgelets(image; mingradmag = 1, mask) # Intensities 0 to 255
@@ -91,8 +91,8 @@ function edgeletblocks(image::AbstractMatrix, C::AbstractMatrix, n::Integer)
     return patches[keep[compute_order(X[:, keep], log1p.(gradmag[keep]), n)]]
 end
 
-# The patches of a level for the `features` setting: dense blocks; or, for :edgelets, as MATLAB's extract_max (the
-# video tracker's sparse NCC), the dense blocks if they have no more than 16 n points, otherwise n edgelets
+# The patches of a level for the `features` setting: dense blocks; or, for :edgelets, the
+# dense blocks if they have no more than 16 n points, otherwise n edgelets
 function levelpatches(image::AbstractMatrix, C::AbstractMatrix, features::Symbol, blocklen::Integer, n::Integer)
     blocks = denseblocks(size(image), C, blocklen)
     features === :blocks || length(blocks) * blocklen^2 <= 16n || return edgeletblocks(image, C, n)
@@ -108,9 +108,9 @@ mapcorners(H, C::AbstractMatrix) = reduce(hcat, (transform(H, SVector(C[1, i], C
 grayplot(image; kwargs...) = plot(Gray.(clamp.(image ./ 255, 0, 1)); legend = false, framestyle = :none,
                                   xlims = (0.5, size(image, 2) + 0.5), ylims = (0.5, size(image, 1) + 0.5), kwargs...)
 
-# The warp optimized at each pyramid level, finest first, as the LSNCC paper's video tracker (run_sequence.m)
+# The warp optimized at each pyramid level, finest first, as the LSNCC paper's video tracker
 const LEVELWARPS = (HomographyWarp, HomographyWarp, AffineWarp, ShiftRotateScaleWarp, TranslationWarp)
-# The optimizer options of each level, by default: the dogleg with MATLAB's directAlign stopping parameters [100 1e-4 1e-6 3]
+# The optimizer options of each level, by default: those of VGO's PatchAlignment
 const TRACKEROPTIONS = OptimizationOptions(; iterator = :dogleg, maxiters = 100, reldcost = 1e-4, dstep = 1e-6, maxstall = 3)
 
 """
@@ -123,14 +123,13 @@ the region of the target bounded by the four `targetcorners` (a `2 × 4` matrix 
 1-based) matches the region of the source bounded by `sourcecorners`. The start is the homography that maps the source
 corners to the target corners.
 
-The optimization is coarse to fine, as the per-frame alignment of the video tracker of the LSNCC paper (MATLAB's
-`run_sequence` and `directAlignHierarchical`): on a pyramid of up to 5 levels, each half the size of the one below
-(VGO's `ImagePyramid`), it optimizes a translation on the coarsest level, then a similarity, an affine warp, and a
+The optimization is coarse to fine, as the per-frame alignment of the video tracker of the LSNCC paper: on a pyramid of
+up to 5 levels, each half the size of the one below (VGO's `ImagePyramid`), it optimizes a translation on the coarsest level, then a similarity, an affine warp, and a
 homography on the two finest, each level starting from the warp of the one above. Each level's patches are extracted
 from that level of the source, in the region, and the patches with a point outside that level's image dropped; the
 coarse levels with no patches are skipped. Each level is optimized by SecondOrderOptimization with `options` (an
-`OptimizationOptions`); the default is the dogleg with MATLAB's stopping parameters `[100 1e-4 1e-6 3]` (as VGO's
-`PatchAlignment`). Samples outside an image are 128, as the tracker's.
+`OptimizationOptions`); the default is the dogleg with the stopping options of VGO's `PatchAlignment`. Samples
+outside an image are 128, as the tracker's.
 
 - `cost`: `:ncc` (normalized cross-correlation, VGO's `NCCPatchResidual` with the given `jacobian`, invariant to an
   affine change of intensity in each patch) or `:ssd` (the sum of squared differences of intensities; forward
@@ -138,8 +137,8 @@ coarse levels with no patches are skipped. Each level is optimized by SecondOrde
 - `kernel`: the robustifier applied to each patch's squared residual norm, an NLLSModel kernel such as
   `NoRobust()`, `HuberKernel(c)`, `GemanMcclureKernel(c)` or `GemanMcclure2oKernel(c)`. For NCC a patch's squared norm
   is between 0 and 4; for SSD it is in squared intensity units summed over the patch's points.
-- `features`: `:blocks`, the `blocksize × blocksize` blocks of points centred on the region's pixels (MATLAB's
-  `extract_dense`); or `:edgelets`, as the tracker's sparse NCC (`extract_max`): on a level where the blocks have more
+- `features`: `:blocks`, the `blocksize × blocksize` blocks of points centred on the region's pixels; or
+  `:edgelets`, as the tracker's sparse NCC: on a level where the blocks have more
   than `16 nedgelets` points, `nedgelets` edgelet patches (16 points across an edge, the strongest, spread out),
   otherwise the blocks.
 
@@ -275,7 +274,7 @@ end
 
 ######## The graffiti2 example ########
 
-# Gray images on a 0 to 255 scale, as MATLAB's rgb2gray
+# Gray images on a 0 to 255 scale
 grayimage(file) = [0.299 * 255 * Float64(red(p)) + 0.587 * 255 * Float64(green(p)) + 0.114 * 255 * Float64(blue(p)) for p in load(file)]
 
 """

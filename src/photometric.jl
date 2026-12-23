@@ -39,7 +39,7 @@ end
     ESMJacobian()
 
 The Jacobian an [`NCCPatchResidual`](@ref) gives the optimizer, with respect to the warp's update `δ` (right composition,
-`W · G(δ)`, in every case: only the Jacobian differs, as in MATLAB's `directAlign`):
+`W · G(δ)`, in every case: only the Jacobian differs):
 - `ForwardJacobian()`: the true Jacobian of the residual at the current warp (forward composition).
 - `InverseJacobian()`: the Jacobian of the normalized source patch at the identity warp, computed once when the
   residual is built (inverse composition); at the solution it equals the forward one.

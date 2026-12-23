@@ -17,17 +17,14 @@ The residuals' type includes the target pyramid's type, which is taken to be tha
 must be an `ImagePyramid` of images of the source's type (the same pixel and interpolation types, as the pyramids of
 the frames of one video). Its size, and so its number of levels, may differ, as long as it has the patches' level.
 
-The optimizer is SecondOrderOptimization's dogleg, on one thread. Its stopping options come from MATLAB's
-`directAlign` optimizer parameters `[100 1e-4 1e-6 3]`: at most `maxiters` iterations; stop when an iteration changes
-the cost by less than `reldcost` times the best cost (MATLAB: an improvement of less than `1e-4` times the best cost;
-SecondOrderOptimization also stops on a rise that small, where MATLAB counts it a failure), when the step's largest
-element is below `dstep` (MATLAB: `max|δ| < 1e-6`), or after more than `maxstall` iterations without a significant
-improvement (MATLAB: more than 3 consecutive iterations without improvement). `options`, an `OptimizationOptions`,
-replaces all of these: the optimizer and its stopping options are then those given (`maxiters`, `reldcost`, `dstep` and
-`maxstall` are ignored).
+The optimizer is SecondOrderOptimization's dogleg, on one thread. It stops after at most `maxiters`
+iterations, when an iteration changes the cost by less than `reldcost` times the best cost (up or down), when the step's
+largest element is below `dstep`, or after more than `maxstall` iterations without a significant improvement. `options`, an
+`OptimizationOptions`, replaces all of these: the optimizer and its stopping options are then those given (`maxiters`,
+`reldcost`, `dstep` and `maxstall` are ignored).
 
 With `normalize = true`, the warp is optimized in coordinates centred on the patches' points and scaled so that their
-root-mean-square distance from the centre is 1 (MATLAB's unused `pretransform` option): the variable is
+root-mean-square distance from the centre is 1: the variable is
 `T · W · T⁻¹`, where `T` maps image coordinates to the normalized ones, so that its translation and projective parameters
 have similar scales. The warp given to [`align!`](@ref) and returned by it is always `W`, in image coordinates.
 """

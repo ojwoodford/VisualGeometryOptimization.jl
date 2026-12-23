@@ -102,7 +102,7 @@ end
 
 The homography that maps four points to four others: `X` and `Y` are `2 × 4` matrices of points `(x, y)`, columns in
 correspondence, and `H` (an `SMatrix{3, 3, Float64}`, scaled so that `H[3, 3] == 1`) maps each column of `X`, as `[x; y;
-1]`, to the matching column of `Y`, up to scale (as MATLAB's `compute_homography(X, Y)`). The points are normalized
+1]`, to the matching column of `Y`, up to scale. The points are normalized
 (centred on their mean, scaled to a mean distance of √2 from it) before the linear solve, for conditioning. No three of
 either set may be collinear.
 """

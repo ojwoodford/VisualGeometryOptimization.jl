@@ -1,6 +1,5 @@
 # Greedy non-maximum suppression: visiting candidates in decreasing score, keep one unless a kept candidate
-# lies within `radius` of it, on the pixel grid. This keeps the same points as MATLAB's iterated
-# `imnonmaxsup(I, radius, 0)`, up to ties.
+# lies within `radius` of it, on the pixel grid.
 function suppressnonmaxima!(keep::AbstractVector{Int}, candidates::AbstractVector{CartesianIndex{2}}, score::AbstractMatrix, radius::Real)
     r = floor(Int, radius)
     offsets = [CartesianIndex(dy, dx) for dx in -r:r for dy in -r:r if dx * dx + dy * dy <= radius * radius]
@@ -24,18 +23,15 @@ end
     X, dir, gradmag = extract_edgelets(im; mingradmag=1/255, nonmaxradius=1.5, mask=trues(size(im)))
 
 Find the edgelets in the image `im`: the points of locally maximal gradient magnitude along the gradient, to
-sub-pixel accuracy, much as MATLAB's `extract_edgelets` from the image-align repository does with its default
-settings.
+sub-pixel accuracy.
 
-The gradients are Images' `imedge` with the Bickley kernel (MATLAB's default is a Gaussian derivative, σ = 1
-pixel), of the gray-level image, in intensity units per pixel. A
+The gradients are Images' `imedge` with the Bickley kernel, of the gray-level image, in intensity units per pixel. A
 pixel is an edgelet if its gradient magnitude exceeds `mingradmag`, is greater than the magnitude one pixel
 down the gradient and at least the magnitude one pixel up it (interpolated bilinearly), and is not within
 `nonmaxradius` pixels of a stronger edgelet; and if `mask` is true there and it is more than 6 pixels from the
 image border. Its position is the peak of a parabola fitted to those three magnitudes, along the gradient.
-(MATLAB requires both comparisons to be strict, so finds nothing on a step edge exactly midway between pixels.)
 
-`mingradmag` defaults to MATLAB's threshold of 1 for images in [0, 255], for images in [0, 1]. `mask` is not
+`mingradmag` defaults to one gray level of 255, for images in [0, 1]; use 1 for images in [0, 255]. `mask` is not
 modified.
 
 Returns, for `N` edgelets in no particular order:
@@ -99,7 +95,7 @@ end
     order = compute_order(X, W, n; radius=0)
 
 Choose up to `n` of the points that are the columns of `X`, each with a weight in the vector `W`, so that the
-chosen points are strong and spread out, as MATLAB's `compute_order` from the image-align repository does.
+chosen points are strong and spread out.
 
 The first point chosen has the largest `|W|`. Each next point is the one that maximizes `W[i]^2` times its
 squared distance to the nearest point already chosen. Choosing stops after `n` points, when that product is
@@ -108,7 +104,7 @@ zero for every point left, or when the next point would be closer than `radius` 
 Returns the indices of the chosen points, in the order chosen (at most `n` of them).
 
 The work is proportional to `n` times the number of points, so for many points (a whole image's edgelets), call
-it on those in each region separately. MATLAB's experiments choose the 100 best edgelets of each region with
+it on those in each region separately. For example, the 100 best edgelets of a region are
 `compute_order(X[:, inregion], log1p.(gradmag[inregion]), 100)`.
 """
 function compute_order(X::AbstractMatrix{<:Real}, W::AbstractVector{<:Real}, n::Integer; radius::Real=0)

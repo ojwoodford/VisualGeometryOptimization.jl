@@ -194,7 +194,7 @@ end
 
 ######## The graffiti2 example ########
 
-# Gray images on a 0 to 255 scale, as MATLAB's rgb2gray
+# Gray images on a 0 to 255 scale
 grayimage(file) = [0.299 * 255 * Float64(red(p)) + 0.587 * 255 * Float64(green(p)) + 0.114 * 255 * Float64(blue(p)) for p in load(file)]
 
 """

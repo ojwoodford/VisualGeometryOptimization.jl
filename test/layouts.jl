@@ -15,13 +15,12 @@ using VisualGeometryOptimization, StaticArrays, Static, Test
     # A rectangular region, drawn by hand: pixels 1 to 4 across, 1 to 3 down, so corners at x = 1.5:3.5, y = 1.5:2.5
     @test dense_patches(SVector(1, 1, 5, 4)) == [1.5 1.5 2.5 2.5 3.5 3.5; 1.5 2.5 1.5 2.5 1.5 2.5]
 
-    # Blocks, in MATLAB's order (ncc_experiment.m's reshape and permute of the grid)
+    # Blocks, ordered as the grid reshaped and permuted
     for B in (2, 3, 4, 6, 8)
         P = dense_patches(region, static(B))
         @test P isa Vector{SMatrix{2, B * B, Float64, 2 * B * B}}
         @test length(P) == (48 ÷ B)^2
         nb = 48 ÷ B
-        # MATLAB: reshape(permute(reshape(X, 2, B, nb, B, nb), [1 2 4 3 5]), 2, B * B, [])
         M = reshape(permutedims(reshape(X, 2, B, nb, B, nb), (1, 2, 4, 3, 5)), 2, B * B, :)
         @test all(P[k] == M[:, :, k] for k in eachindex(P))
     end

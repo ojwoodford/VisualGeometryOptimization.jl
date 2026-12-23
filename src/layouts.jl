@@ -5,13 +5,13 @@
 """
     EDGELET_OFFSETS
 
-The 16 sample offsets of an edgelet patch (MATLAB's `edgelet_offsets` in `direct_options.m`), as a `2 × 16` `SMatrix`:
+The 16 sample offsets of an edgelet patch, as a `2 × 16` `SMatrix`:
 row 1 across the edge, row 2 along the gradient, before the rotation and scaling of [`edgelet_patch`](@ref).
 """
 const EDGELET_OFFSETS = SMatrix{2, 16, Float64, 32}(0, 6, 0, 4, 0, 2.5, 0.5, 1.5, -0.5, 1.5, -1, 0.5, 0, 0.5, 1, 0.5,
                                                     1, -0.5, 0, -0.5, -1, -0.5, -0.5, -1.5, 0.5, -1.5, 0, -2.5, 0, -4, 0, -6)
 
-# DSO's 8-pixel pattern, offsets from the integer-floored position (MATLAB's ncc_experiment.m, layout 6)
+# DSO's 8-pixel pattern, offsets from the integer-floored position
 const DSO_OFFSETS = SMatrix{2, 8, Float64, 16}(0.5, 0.5, 0.5, -1.5, -0.5, -0.5, -1.5, 0.5, -0.5, 1.5, 0.5, 2.5, 1.5, 1.5, 2.5, 0.5)
 
 # The sample positions along one side of a region: the pixel corners inside its pixels x1 to x2 - 1
@@ -30,13 +30,12 @@ right corners, as VisualGeometryDatasets' image-align regions): the pixel corner
 
     x = x1 + 0.5, x1 + 1.5, ..., x2 - 1.5,    y = y1 + 0.5, y1 + 1.5, ..., y2 - 1.5,
 
-so a 49 × 49-pixel region (`x2 - x1 = 49`) holds a 48 × 48 grid. (MATLAB's experiments sample `x1 + 0.5 : x2` in their
-own regions, which have `x2 - x1 = 48`: the same grid.)
+so a 49 × 49-pixel region (`x2 - x1 = 49`) holds a 48 × 48 grid.
 
 With one argument, the whole grid is one patch, a `2 × N` `Matrix{Float64}` (for global NCC). With `blocklen = static(n)`,
 the grid is split into blocks of `n × n` points (`n` must divide the number of points on each side), each a `2 × n²`
-`SMatrix`, returned as a `Vector`. Points are ordered as in MATLAB's `ncc_experiment.m`: within a patch, `y` varies
-fastest, then `x`; the blocks likewise, down the columns of blocks first.
+`SMatrix`, returned as a `Vector`. Within a patch, `y` varies fastest, then `x`; the
+blocks are ordered likewise, down the columns of blocks first.
 """
 function dense_patches(region::AbstractVector{<:Integer})
     xs = regionsamples(region[1], region[3])
@@ -69,10 +68,10 @@ end
 """
     edgelet_patch(position, direction; offsets = EDGELET_OFFSETS)
 
-The edgelet sample layout (MATLAB's `ncc_experiment.m` and `extract_sparse.m`): the [`EDGELET_OFFSETS`](@ref) rotated so
+The edgelet sample layout: the [`EDGELET_OFFSETS`](@ref) rotated so
 that their second row lies along `direction` (an edgelet's gradient direction, as [`extract_edgelets`](@ref) returns),
 scaled so that a unit offset is one pixel in `x` or `y`, whichever the direction is closer to (`direction ./
-max(abs.(direction))`, as MATLAB), and added to `position`. Returns a `2 × 16` `SMatrix` of points `(x, y)`.
+max(abs.(direction))`), and added to `position`. Returns a `2 × 16` `SMatrix` of points `(x, y)`.
 
 The offsets are symmetric under negation, so the patch's points do not depend on the direction's sign (their order does).
 """
@@ -86,7 +85,7 @@ end
 """
     dso_patch(position)
 
-DSO's 8-pixel sample pattern at an edgelet `position` (MATLAB's `ncc_experiment.m`, layout 6): fixed offsets from the
+DSO's 8-pixel sample pattern at an edgelet `position`: fixed offsets from the
 integer-floored position, without rotation. Returns a `2 × 8` `SMatrix` of points `(x, y)`.
 """
 dso_patch(position::AbstractVector) = DSO_OFFSETS .+ SVector(floor(position[1]), floor(position[2]))
