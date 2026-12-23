@@ -81,7 +81,7 @@ function wholeimage((h, w)::Tuple)
 end
 
 # The warp that the residuals are differentiated by, on the i-th level from the coarsest
-levelwarp(i) = i <= 2 ? ShiftRotateScaleWarp() : i <= 4 ? AffineWarp() : HomographyWarp()
+levelwarp(i) = i == 1 ? ShiftRotateScaleWarp() : i <= 3 ? AffineWarp() : HomographyWarp()
 
 # The pyramid of an image, with `nlevels` levels, each half the size of the one before (ImagePyramid's own stops at a
 # smaller side of about 32 pixels)
@@ -94,7 +94,7 @@ end
 """
     result = alignplanarscene(images, focal; fixed = 1, planeimage = fixed, distance = 1.0,
                               kernel = GemanMcclureKernel(0.5), jacobian = ForwardJacobian(), nlevels = 7, finest = 1,
-                              focallevel = 2, planelevel = 5, nedgelets = 300, options = OptimizationOptions(...))
+                              focallevel = 2, planelevel = 6, nedgelets = 300, options = OptimizationOptions(...))
 
 Optimize jointly the poses of all the `images` but the `fixed` one, the plane that they all show, and their focal length,
 the same for all, from the start `focal`, in pixels. The images are gray matrices of the same size, with intensities 0 to
@@ -115,7 +115,7 @@ patches (see `edgelet_patch`), strong and spread out, if the plane image has tha
 overlapping 8 × 8 blocks, 2 pixels apart. The plane is optimized from level `planelevel` down, and the focal length from
 level `focallevel` down; they are constant on the coarser levels, whose few pixels hardly determine them.
 The residuals are those of the whole homography on every level, but are differentiated only by its shift, rotation and scale
-(a `ShiftRotateScaleWarp`) on the 2 coarsest levels, and by its affine part (an `AffineWarp`) on the next 2, which is faster.
+(a `ShiftRotateScaleWarp`) on the coarsest level, and by its affine part (an `AffineWarp`) on the next 2, which is faster.
 
 The images determine the focal length only as far as their homographies depart from those of any other: poorly, if the
 cameras' motions between them are small or nearly parallel to a plane that they face.
@@ -127,7 +127,7 @@ its `level`, `npatches`, `iterations`, `startcost`, `cost`, `focal` and `time` i
 """
 function alignplanarscene(images::AbstractVector{<:AbstractMatrix}, focal::Real; fixed::Integer = 1, planeimage::Integer = fixed,
                           distance::Real = 1.0, kernel = GemanMcclureKernel(0.5), jacobian = ForwardJacobian(),
-                          nlevels::Integer = 7, finest::Integer = 1, focallevel::Integer = 2, planelevel::Integer = 5, nedgelets::Integer = 300,
+                          nlevels::Integer = 7, finest::Integer = 1, focallevel::Integer = 2, planelevel::Integer = 6, nedgelets::Integer = 300,
                           options::OptimizationOptions = OptimizationOptions(; iterator = :levenbergmarquardt, maxiters = 100, reldcost = 1e-5, dstep = 1e-7))
     allequal(size.(images)) || throw(DimensionMismatch("the images must be the same size"))
     c = imagecentre(images[planeimage])
@@ -216,8 +216,8 @@ Align the 4 images of one scene of VisualGeometryDatasets' graffiti2 dataset (do
 [`alignplanarscene`](@ref), to which `kwargs` go. The scene (1 to 7) is chosen at random, from `seed` if given, unless
 `scene` says.
 
-Scenes 1 to 6 align with almost every choice of the two images. In scene 7, image 1 is both shifted (by about 170 pixels) and
-rotated (by about 15 degrees) relative to images 3 and 4, and is aligned with few choices.
+Scenes 1 to 6 align with every choice of the two images. In scene 7, image 1 is both shifted (by about 170 pixels) and
+rotated (by about 15 degrees) relative to images 3 and 4, and is aligned with fewer than half of the choices.
 
 The images are from an iPhone 6s, reduced to 800 × 600, and the dataset doesn't give the camera's calibration. `focal` is
 the start of the focal length, in pixels, which is optimized, one for all the images. The phone's nominal focal length (29
