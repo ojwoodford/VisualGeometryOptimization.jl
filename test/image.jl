@@ -88,6 +88,7 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
     level(spacing) = VisualGeometryOptimization.nearestlevel(impyr, spacing, 2)
     @test level.([0.01, 0.5, 0.7, 0.72, 1.0, 1.4, 1.42, 2.0, 100.0]) == [1, 1, 1, 2, 2, 2, 3, 3, 3]
     @test level.([0.0, Inf, NaN]) == [2, 2, 2]
+    @test level.([nextfloat(0.0), floatmax()]) == [1, 3]
     @test VisualGeometryOptimization.nearestlevel(impyr.level[1], 1.0, 3) == 3
 
     # The coordinate conversions of a vector of points are those of each point

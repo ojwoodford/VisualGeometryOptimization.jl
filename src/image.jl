@@ -131,14 +131,17 @@ struct ImagePyramid{TI, TS}
         # Return the image pyramid
         return new{TI, TS}(level)
     end
-    # A pyramid of the given levels, each in the same image coordinates (the vector is not copied)
+    # A pyramid of the given levels, each the halfsize of the one before (the vector is not copied)
     ImagePyramid(level::Vector{Image{TI, TS}}) where {TI, TS} = new{TI, TS}(level)
 end
 
 # The pyramid level on which points `spacing` apart, in image coordinates, are closest to one pixel apart (in ratio, so
-# the level changes at a factor of sqrt(2)); `default` if the spacing is zero or not finite
+# the level changes at a factor of sqrt(2)), given that each level halves the one before; `default` if the spacing is zero
+# or not finite
 function nearestlevel(pyramid::ImagePyramid, spacing::Real, default::Integer)
     0 < spacing < Inf || return Int(default)
-    return argmin(i -> abs(log2(spacing * pyramid.level[i].imscale.scale)), eachindex(pyramid.level))
+    nlevels = length(pyramid.level)
+    # Clamped before it is rounded, as the logarithm can be infinite
+    return round(Int, clamp(1 + log2(spacing * pyramid.level[1].imscale.scale), 1, nlevels))
 end
 nearestlevel(::Image, ::Real, default::Integer) = Int(default) # One image: there is no choice
