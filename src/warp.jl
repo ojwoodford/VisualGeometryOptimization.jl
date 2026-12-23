@@ -89,6 +89,14 @@ end
 @defineprojectivewarp(AffineWarp, 63)
 @defineprojectivewarp(HomographyWarp, 255)
 
+# The inverse of HomographyWarp's update, to first order: the update vector of a matrix G near the identity, up to scale.
+# The update's matrices are I + M with M traceless
+function homographyupdate(G::StaticMatrix{3, 3})
+    M = G - I * (tr(G) / 3)
+    return SVector(M[1, 3], M[2, 3], (M[2, 1] - M[1, 2]) / 2, (M[1, 1] + M[2, 2]) / 2, (M[1, 1] - M[2, 2]) / 2,
+                   (M[2, 1] + M[1, 2]) / 2, M[3, 1], M[3, 2])
+end
+
 """
     H = fourpointhomography(X, Y)
 

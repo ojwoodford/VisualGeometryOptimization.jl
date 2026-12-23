@@ -27,6 +27,9 @@ transformallocations(H, x) = (transform(H, x); @allocated transform(H, x))
         @test update(A, [0.0; v[1:n]], 2).mat ≈ A.mat * reshape(matlab[n], 3, 3)
     end
 
+    # homographyupdate inverts the homography's update, exactly, at any scale of a matrix whose trace is kept
+    @test VisualGeometryOptimization.homographyupdate(update(HomographyWarp(), v).mat) ≈ v
+
     # Test transform function, against the definition, for points as columns, homogeneous columns and single points
     H = update(warp, [0.4, 0.1, 0.2, 0.01, 0.02, 0.03, -0.01, 0.04, 0.05, 0.7], 2)
     coords = SMatrix{2, 3, Float64, 6}(1.0, 2.0, 1.0, 3.0, 4.0, 1.0)

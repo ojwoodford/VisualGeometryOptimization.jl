@@ -202,3 +202,75 @@ function forwardresjac!(res::DynamicNCCPatchResidual, warp)
     end
     return r, J
 end
+
+"""
+    PlanarPatchResidual{VT}(patch::NCCPatch, target::Union{ImagePyramid, Image}, homography, varind)
+
+A normalized cross-correlation (NCC) residual of one patch against a target image, as [`NCCPatchResidual`](@ref), but a
+function of any variables that determine the homography from source to target image coordinates: camera poses and a
+plane, for example, and the cameras' intrinsic parameters.
+
+`homography` is that function, a callable of the variables, in order, that returns a `3 × 3` `SMatrix`, at any nonzero
+scale. `VT` is the `Tuple` type of the variables, and `varind` their indices in the model. The variables may be of any
+types of static size (their `nvars` a `StaticInt`), any of them may be fixed (the `unfixed` keyword of `optimize!`), and
+their updates must be differentiable by ForwardDiff at zero, as this package's are. What is constant is held by the callable:
+
+```julia
+struct PlaneMotion # Two images of a plane, by cameras with a known, common calibration matrix
+    K::SMatrix{3, 3, Float64, 9}
+end
+(h::PlaneMotion)(pose::Pose3D, plane::UnitQuaternion) = h.K * (plane.v[4] * pose.rot.m - pose.trans.v * plane.v[SOneTo(3)]') / h.K
+
+PlanarPatchResidual{Tuple{Pose3D{Float64}, UnitQuaternion{Float64}}}(patch, target, PlaneMotion(K), SVector(1, 2))
+```
+
+The whole patch moves by one homography, so the surface must be a plane, and the cameras without lens distortion, for the
+residual to be exact. Otherwise it is an approximation over the patch: for a parametric surface, a callable that
+holds the patch's position can return the homography of the surface's tangent plane there.
+
+The `patch` is static (its points an `SMatrix`), with a `HomographyWarp` as its `warp`; its `varind` is not used. The
+Jacobian is by the chain rule: that of the `NCCPatchResidual` with respect to the homography's update (as the patch's
+`jacobian` chooses), times that of the update with respect to the variables', by forward-mode automatic differentiation of
+`homography`. The image is therefore differentiated in 8 directions, however many the variables' parameters.
+"""
+struct PlanarPatchResidual{VT<:Tuple, N, R<:NCCPatchResidual, F} <: AbstractResidual
+    ncc::R                  # The residual as a function of the homography
+    homography::F           # The homography as a function of the variables
+    varind::SVector{N, Int} # Indices of the variables
+end
+function PlanarPatchResidual{VT}(patch::NCCPatch{C, <:HomographyWarp, <:StaticMatrix}, target::Union{ImagePyramid, Image}, homography, varind) where {VT<:Tuple, C}
+    N = fieldcount(VT)
+    length(varind) == N || throw(DimensionMismatch("$(length(varind)) variable indices given for $N variables"))
+    ncc = NCCPatchResidual(patch, target)
+    return PlanarPatchResidual{VT, N, typeof(ncc), typeof(homography)}(ncc, homography, SVector{N, Int}(varind))
+end
+ndeps(::PlanarPatchResidual{VT, N}) where {VT, N} = static(N)
+nres(res::PlanarPatchResidual) = nres(res.ncc)
+varindices(res::PlanarPatchResidual) = res.varind
+vartypes(::Type{<:PlanarPatchResidual{VT}}) where VT = VT
+robustkernel(res::PlanarPatchResidual) = robustkernel(res.ncc)
+Base.eltype(::PlanarPatchResidual) = Float64
+computeresidual(res::PlanarPatchResidual, vars::Vararg{Any, N}) where N = computeresidual(res.ncc, HomographyWarp(res.homography(vars...)))
+
+function computeresjac(flags::StaticInt, res::PlanarPatchResidual, vars::Vararg{Any, N}) where N
+    H = res.homography(vars...)
+    r, J = computeresjac(static(1), res.ncc, HomographyWarp(H))
+    return r, J * homographyjacobian(flags, res.homography, inv(H), vars)
+end
+# The derivative of the homography's update with respect to the updates of the variables whose bits are set in the flags
+homographyjacobian(flags::StaticInt, homography::F, Hinv, vars::Tuple) where F =
+    ForwardDiff.jacobian(d -> homographyupdate(Hinv * homography(updateflagged(flags, vars, d)...)), zeros(SVector{dynamic(countflagged(flags, vars)), Float64}))
+# The number of parameters of the flagged variables
+@generated countflagged(::StaticInt{F}, vars::NTuple{N, Any}) where {F, N} =
+    Expr(:call, :+, static(0), (:(nvars(vars[$i])) for i in 1:N if isodd(F >> (i - 1)))...)
+# The variables, those flagged updated by their parts of the update vector d
+@generated function updateflagged(::StaticInt{F}, vars::NTuple{N, Any}, d) where {F, N}
+    start = 1
+    updated = map(1:N) do i
+        isodd(F >> (i - 1)) || return :(vars[$i])
+        v = :(update(vars[$i], d, $start))
+        start = :($start + dynamic(nvars(vars[$i])))
+        return v
+    end
+    return Expr(:tuple, updated...)
+end

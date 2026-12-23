@@ -120,3 +120,84 @@ allocations(f::F, args::Vararg{Any, N}) where {F, N} = (f(args...); @allocated f
     @test size(J) == (16, 6)
     @test J ≈ ForwardDiff.jacobian(d -> computeresidual(res, update(A, d)), zeros(6))
 end
+
+# Homographies, functions of variables, for PlanarPatchResidual. For a plane [n; w] in the source camera's frame, and points
+# X of that frame at R * X + t in the target camera's
+calibration(c) = SMatrix{3, 3}(c.fx.val, 0, 0, 0, c.fy.val, 0, c.c[1], c.c[2], 1)
+planemotion(pose, plane) = plane.v[4] * pose.rot.m - pose.trans.v * plane.v[SOneTo(3)]'
+twocameras(source, target, pose, plane) = calibration(target) * planemotion(pose, plane) / calibration(source)
+struct ConstantCamera
+    K::SMatrix{3, 3, Float64, 9}
+end
+(h::ConstantCamera)(pose, plane) = h.K * planemotion(pose, plane) / h.K
+# A sphere, of a variable centre and constant radius, by its tangent plane where the ray of the patch's centre meets it
+struct TangentPlane
+    K::SMatrix{3, 3, Float64, 9}
+    ray::SVector{3, Float64}
+    radius::Float64
+end
+function (h::TangentPlane)(pose, centre)
+    b = h.ray' * centre.v
+    X = h.ray * (b - sqrt(b^2 - centre.v' * centre.v + h.radius^2))
+    n = X - centre.v
+    return h.K * (pose.rot.m + pose.trans.v * n' / (n' * X)) / h.K
+end
+
+@testset "PlanarPatchResidual" begin
+    im = [128 + 60 * sin(c / 7) * cos(r / 5) + 30 * sin((r + c) / 11) for r in 1:120, c in 1:160]
+    source = Image(im, 0.0, 0.0, 1.0; fill = -100)
+    patch = NCCPatch(source, edgelet_patch(SVector(70.2, 50.6), SVector(0.6, 0.8)); kernel = HuberKernel(0.5))
+    camera1, camera2 = NoDistortionCamera(150.0, 160.0, 80.0, 60.0), NoDistortionCamera(170.0, 165.0, 78.0, 63.0)
+    K = calibration(camera1)
+    pose = Pose3D(0.02, -0.01, 0.03, 0.02, 0.01, -0.03)
+    plane = UnitQuaternion(0.1, -0.2, 1.0, -1.1)
+    ray = normalize(K \ SVector(70.2, 50.6, 1.0))
+
+    @testset "$name" for (name, homography, vars) in (("two cameras", twocameras, (camera1, camera2, pose, plane)),
+                                                      ("constant camera", ConstantCamera(K), (pose, plane)),
+                                                      ("curved surface", TangentPlane(K, ray, 2.0), (pose, Point3D(0.1, -0.2, 3.0))))
+        N = length(vars)
+        VT = typeof(vars)
+        res = PlanarPatchResidual{VT}(patch, source, homography, N:-1:1)
+        @test ndeps(res) === static(N)
+        @test nres(res) === static(16)
+        @test varindices(res) === SVector(ntuple(i -> N + 1 - i, N))
+        @test vartypes(typeof(res)) == VT
+        @test robustkernel(res) === HuberKernel(0.5)
+        @test eltype(res) == Float64
+
+        # The residual is that of the homography, and its Jacobian matches finite differences, whichever variables are fixed
+        r = computeresidual(res, vars...)
+        @test r ≈ computeresidual(NCCPatchResidual(patch, source), HomographyWarp(homography(vars...)))
+        @test norm(r) > 0.01
+        fd = map(1:N) do i
+            shifted(d) = computeresidual(res, Base.setindex(vars, update(vars[i], d), i)...)
+            n = dynamic(nvars(vars[i]))
+            return reduce(hcat, (shifted(1e-6 * (1:n .== j)) - shifted(-1e-6 * (1:n .== j))) / 2e-6 for j in 1:n)
+        end
+        for flags in 1:2^N-1
+            r_, J = computeresjac(static(flags), res, vars...)
+            @test r_ ≈ r
+            @test J ≈ reduce(hcat, fd[i] for i in 1:N if isodd(flags >> (i - 1))) rtol=1e-5
+        end
+        @test allocations(computeresidual, res, vars...) == 0
+        @test allocations(computeresjac, static(2^N - 1), res, vars...) == 0
+        @test allocations(computeresjac, static(2^N - 2), res, vars...) == 0
+    end
+
+    # The number of indices must be the number of variables
+    @test_throws DimensionMismatch PlanarPatchResidual{Tuple{Pose3D{Float64}, UnitQuaternion{Float64}}}(patch, source, ConstantCamera(K), SVector(1))
+
+    # Optimized: the target is the source, so the homography found is the identity's, up to scale
+    residuals = [PlanarPatchResidual{Tuple{Pose3D{Float64}, UnitQuaternion{Float64}}}(NCCPatch(source, points), source, ConstantCamera(K), SVector(1, 2))
+                 for points in dense_patches(SVector(30, 20, 127, 99), static(6))]
+    model = Model(Union{Pose3D{Float64}, UnitQuaternion{Float64}}, Union{eltype(residuals), PlaneDistanceResidual{Float64}})
+    addvariable!(model, Pose3D(0.004, -0.003, 0.01, 0.0, 0.0, 0.0))
+    addvariable!(model, UnitQuaternion(0, 0, 1, -1))
+    foreach(r -> addcost!(model, r), residuals)
+    addcost!(model, PlaneDistanceResidual(camera1, SVector(80.0, 60.0), 1.0, 2))
+    result = optimize!(model, OptimizationOptions(; reldcost = 1e-12))
+    @test result.bestcost < 1e-8 < result.startcost
+    H = ConstantCamera(K)(model.variables...)
+    @test maximum(norm(transform(HomographyWarp(H), x) - x) for x in (SVector(30.0, 20.0), SVector(126.0, 20.0), SVector(30.0, 98.0), SVector(126.0, 98.0))) < 1e-3
+end
