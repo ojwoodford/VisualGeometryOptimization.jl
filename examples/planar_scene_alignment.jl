@@ -80,6 +80,9 @@ function wholeimage((h, w)::Tuple)
     return [SVector{2, Float64}(x, y) for x in 1+border:w-border for y in 1+border:h-border]
 end
 
+# The warp that the residuals are differentiated by, on the i-th level from the coarsest
+levelwarp(i) = i <= 2 ? ShiftRotateScaleWarp() : i <= 4 ? AffineWarp() : HomographyWarp()
+
 # The pyramid of an image, with `nlevels` levels, each half the size of the one before (ImagePyramid's own stops at a
 # smaller side of about 32 pixels)
 function imagepyramid(image::Image, nlevels)
@@ -111,8 +114,8 @@ is one patch, without a robust kernel. On the others the patches have the robust
 patches (see `edgelet_patch`), strong and spread out, if the plane image has that many edgelets on that level, otherwise
 overlapping 8 × 8 blocks, 2 pixels apart. The plane is optimized from level `planelevel` down, and the focal length from
 level `focallevel` down; they are constant on the coarser levels, whose few pixels hardly determine them.
-On the levels coarser than `planelevel`, the residuals are also differentiated only by the homography's shift, rotation and
-scale (a `ShiftRotateScaleWarp`), which is faster.
+The residuals are those of the whole homography on every level, but are differentiated only by its shift, rotation and scale
+(a `ShiftRotateScaleWarp`) on the 2 coarsest levels, and by its affine part (an `AffineWarp`) on the next 2, which is faster.
 
 The images determine the focal length only as far as their homographies depart from those of any other: poorly, if the
 cameras' motions between them are small or nearly parallel to a plane that they face.
@@ -136,7 +139,7 @@ function alignplanarscene(images::AbstractVector{<:AbstractMatrix}, focal::Real;
     levels = []
     for l in nlevels:-1:finest
         source = pyramids[planeimage].level[l]
-        warp = l <= planelevel ? HomographyWarp() : ShiftRotateScaleWarp() # What the image is differentiated by
+        warp = levelwarp(nlevels - l + 1)
         makepatch(X, kernel) = NCCPatch(source, pixel2image(source.imscale, X); level = l, warp, kernel, jacobian)
         patches = l == nlevels ? [makepatch(wholeimage(size(source)), NoRobust())] : [makepatch(X, kernel) for X in levelpatches(baseimage(source), nedgelets)]
         unfixed = setdiff(2:n+1, fixed + 1) # The poses
@@ -213,7 +216,7 @@ Align the 4 images of one scene of VisualGeometryDatasets' graffiti2 dataset (do
 [`alignplanarscene`](@ref), to which `kwargs` go. The scene (1 to 7) is chosen at random, from `seed` if given, unless
 `scene` says.
 
-Scenes 1 to 6 align with every choice of the two images. In scene 7, image 1 is both shifted (by about 170 pixels) and
+Scenes 1 to 6 align with almost every choice of the two images. In scene 7, image 1 is both shifted (by about 170 pixels) and
 rotated (by about 15 degrees) relative to images 3 and 4, and is aligned with few choices.
 
 The images are from an iPhone 6s, reduced to 800 × 600, and the dataset doesn't give the camera's calibration. `focal` is
