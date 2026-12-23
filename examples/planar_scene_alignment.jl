@@ -176,20 +176,25 @@ function stretch(A)
 end
 
 # The plane image (green) overlaid with another resampled into its frame by a homography (magenta): gray where they match
-function overlay(planeimage::AbstractMatrix, other::AbstractMatrix, warp::HomographyWarp)
-    im = Image(other, 0.0, 0.0, 1.0; fill = sum(other) / length(other))
-    o = stretch([sample(im, transform(warp, SVector{2, Float64}(x, y))) for y in axes(planeimage, 1), x in axes(planeimage, 2)])
-    return RGB.(o, stretch(planeimage), o)
+function overlay(planeimage::Image, other::Image, warp::HomographyWarp)
+    im = baseimage(planeimage)
+    o = stretch([sample(other, transform(warp, pixel2image(planeimage.imscale, SVector{2, Float64}(x, y)))) for y in axes(im, 1), x in axes(im, 2)])
+    return RGB.(o, stretch(im), o)
 end
 
-# The overlays of each other image unaligned (top) and by the result (bottom)
+# The overlays of each other image unaligned (top) and by the result (bottom), at the resolution of the finest level optimized
 function overlayfigure(images, planeimage, result)
+    level = result.levels[end].level
+    c = imagecentre(images[planeimage])
+    ims = [imagepyramid(Image(im, c[1], c[2], 1.0; fill = sum(im) / length(im)), level).level[level] for im in images]
     others = setdiff(eachindex(images), planeimage)
-    panel(i, warp, title) = plot(overlay(images[planeimage], images[i], warp); title, titlefontsize = 10, framestyle = :none, legend = false)
+    panel(i, warp, title) = plot(overlay(ims[planeimage], ims[i], warp); title, titlefontsize = 10, framestyle = :none, legend = false)
+    warp(i) = HomographyWarp(planehomography(result.camera, result.poses[planeimage], result.poses[i], result.plane))
     panels = vcat([panel(i, HomographyWarp(), "Image $i, unaligned") for i in others],
-                  [panel(i, pixelhomography(result.camera, result.poses[planeimage], result.poses[i], result.plane, imagecentre(images[planeimage])), "Image $i, optimized") for i in others])
+                  [panel(i, warp(i), "Image $i, optimized") for i in others])
+    h, w = size(baseimage(ims[planeimage]))
     return plot(panels...; layout = (2, length(others)), size = (420 * length(others), 680),
-                plot_title = "Image $planeimage green, others magenta", plot_titlefontsize = 12)
+                plot_title = "Image $planeimage green, others magenta, level $level ($w × $h)", plot_titlefontsize = 12)
 end
 
 ######## The graffiti2 example ########
@@ -215,7 +220,7 @@ mm equivalent) is about 670 pixels.
 Prints, for each image, the largest distance between a corner of the plane image mapped by a homography and by the
 dataset's ground truth, for the identity homography and for the result's. Returns `alignplanarscene`'s result with, in
 addition, `scene`, `fixed`, `planeimage`, `starterrors` and `errors` (those distances) and `figure`, the images overlaid on
-the plane image before and after (`nothing` without `display`).
+the plane image before and after, at the resolution of the level `finest` (`nothing` without `display`).
 """
 function planar_graffiti2(; scene::Union{Nothing, Integer} = nothing, fixed::Integer = 1, planeimage::Integer = fixed,
                           seed::Union{Nothing, Integer} = nothing, focal::Real = 700.0, display::Bool = true, kwargs...)
