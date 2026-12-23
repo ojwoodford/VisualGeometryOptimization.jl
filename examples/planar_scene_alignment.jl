@@ -30,9 +30,6 @@ Pkg.instantiate()
 
 using VisualGeometryOptimization, VisualGeometryDatasets, NLLSModel, SecondOrderOptimization
 using StaticArrays, Static, Random, LinearAlgebra, FileIO, ImageCore, Plots
-using ForwardDiff: ForwardDiff
-using OptimizationVariableInterface: nvars, update
-import NLLSModel: ndeps, nres, varindices, vartypes, computeresidual, computeresjac, robustkernel
 
 ######## The photometric residual of a camera, two poses and a plane ########
 
@@ -57,42 +54,9 @@ function pixelhomography(camera, source, target, plane, c)
     return HomographyWarp(T * planehomography(camera, source, target, plane) / T)
 end
 
-# VGO's NCC residual of a patch, a function of a homography, made a function of a camera, two poses and a plane
-struct PlanePatchResidual{R<:NCCPatchResidual} <: NLLSModel.AbstractResidual
-    ncc::R                  # The residual as a function of the homography
-    varind::SVector{4, Int} # Indices of the camera, the source's pose, the target's pose and the plane
-end
-ndeps(::PlanePatchResidual) = static(4)
-nres(res::PlanePatchResidual) = nres(res.ncc)
-varindices(res::PlanePatchResidual) = res.varind
-vartypes(::Type{<:PlanePatchResidual}) = Tuple{Camera, Pose, Pose, Plane}
-robustkernel(res::PlanePatchResidual) = robustkernel(res.ncc)
-Base.eltype(::PlanePatchResidual) = Float64
-computeresidual(res::PlanePatchResidual, vars...) = computeresidual(res.ncc, HomographyWarp(planehomography(vars...)))
-
-# The Jacobian by the chain rule: that of the NCC residual with respect to the homography's 8-parameter update (VGO's),
-# times that update's derivative with respect to the updates of the variables optimized, those whose bits are set in the
-# flags (the fixed image's pose is not, nor, on some levels, the camera)
-function computeresjac(flags::StaticInt, res::PlanePatchResidual, camera, source, target, plane)
-    H = planehomography(camera, source, target, plane)
-    r, J = computeresjac(static(1), res.ncc, HomographyWarp(H))
-    return r, J * homographyjacobian(flags, inv(H), (camera, source, target, plane))
-end
-@noinline homographyjacobian(flags, Hinv, vars) =
-    ForwardDiff.jacobian(δ -> homographyupdate(Hinv * planehomography(updateflagged(flags, vars, δ)...)), zerostep(flags))
-const DOFS = (1, 6, 6, 3) # Of the camera, the poses and the plane
-@generated zerostep(::StaticInt{F}) where F = :(zeros(SVector{$(sum(i -> (F >> (i - 1) & 1) * DOFS[i], 1:4)), Float64}))
-# The variables, those flagged updated by their parts of the step δ
-@generated function updateflagged(::StaticInt{F}, vars, δ) where F
-    start(i) = 1 + sum(j -> (F >> (j - 1) & 1) * DOFS[j], 1:i-1; init = 0)
-    return Expr(:tuple, [F >> (i - 1) & 1 == 1 ? :(update(vars[$i], δ, $(start(i)))) : :(vars[$i]) for i in 1:4]...)
-end
-# The update of a HomographyWarp whose matrix, to first order, is G up to scale, for G near the identity: update matrices
-# are I + M with M traceless
-function homographyupdate(G)
-    M = G - I * (tr(G) / 3)
-    return SVector(M[1, 3], M[2, 3], (M[2, 1] - M[1, 2]) / 2, (M[1, 1] + M[2, 2]) / 2, (M[1, 1] - M[2, 2]) / 2, (M[2, 1] + M[1, 2]) / 2, M[3, 1], M[3, 2])
-end
+# The residual of a patch: VGO's NCC residual with the homography above, a function of the camera, the source's pose, the
+# target's pose and the plane, with those indices in the model
+patchresidual(patch, target, varind) = PlanarPatchResidual{Tuple{Camera, Pose, Pose, Plane}}(patch, target, planehomography, varind)
 
 ######## Alignment ########
 
@@ -191,11 +155,11 @@ end
 function alignlevel!(variables, patches::Vector{P}, pyramids::Vector, planeimage, distance, options, unfixed) where P
     planeindex = length(variables)
     gauge = PlaneDistanceResidual(variables[1], SVector(0.0, 0.0), Float64(distance), planeindex) # At the central pixel
-    R = typeof(PlanePatchResidual(NCCPatchResidual(patches[1], pyramids[1]), SVector(1, 2, 3, 4)))
+    R = typeof(patchresidual(patches[1], pyramids[1], SVector(1, 2, 3, 4)))
     model = Model(Variable, Union{R, typeof(gauge)})
     foreach(v -> addvariable!(model, v), variables)
     for i in setdiff(eachindex(pyramids), planeimage), patch in patches
-        addcost!(model, PlanePatchResidual(NCCPatchResidual(patch, pyramids[i]), SVector(1, planeimage + 1, i + 1, planeindex)))
+        addcost!(model, patchresidual(patch, pyramids[i], SVector(1, planeimage + 1, i + 1, planeindex)))
     end
     addcost!(model, gauge)
     result = optimize!(model, options; unfixed)
