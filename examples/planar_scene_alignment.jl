@@ -60,16 +60,25 @@ patchresidual(patch, target, varind) = PlanarPatchResidual{Tuple{Camera, Pose, P
 
 ######## Alignment ########
 
-# The 6 × 6 blocks of points that tile an image, in its pixel coordinates
-function imageblocks((h, w)::Tuple)
-    margin(n) = (n - 1) % 6 ÷ 2
-    return dense_patches(SVector(1 + margin(w), 1 + margin(h), 2 + margin(w) + 6 * ((w - 1) ÷ 6), 2 + margin(h) + 6 * ((h - 1) ÷ 6)), static(6))
+# The 6 × 6 blocks of points, `step` pixels apart (6: they tile it), that cover an image, in its pixel coordinates
+function imageblocks((h, w)::Tuple, step)
+    block = dense_patches(SVector(0, 0, 7, 7), static(6))[1]
+    starts(n) = 1+(n-7)%step÷2:step:n-6
+    return [block .+ SVector(x, y) for x in starts(w) for y in starts(h)]
+end
+
+# The pyramid of an image, with `nlevels` levels, each half the size of the one before (ImagePyramid's own stops at a
+# smaller side of about 32 pixels)
+function imagepyramid(image::Image, nlevels)
+    level = [image]
+    foreach(_ -> push!(level, halfsize(level[end])), 2:nlevels)
+    return ImagePyramid(level)
 end
 
 """
     result = alignplanarscene(images, focal; fixed = 1, planeimage = fixed, distance = 1.0,
-                              kernel = GemanMcclureKernel(0.5), jacobian = ForwardJacobian(), finest = 1, focallevel = 2,
-                              options = OptimizationOptions(...))
+                              kernel = GemanMcclureKernel(0.5), jacobian = ForwardJacobian(), nlevels = 6, finest = 1,
+                              focallevel = 2, options = OptimizationOptions(...))
 
 Optimize jointly the poses of all the `images` but the `fixed` one, the plane that they all show, and their focal length,
 the same for all, from the start `focal`, in pixels. The images are gray matrices of the same size, with intensities 0 to
@@ -79,45 +88,38 @@ The `fixed` image's camera frame is the world frame: its pose is the identity, a
 to `planeimage`: it is in that image's camera frame, `distance` is measured from that image's camera, and the patches
 compared with the other images are that image's. By default the two are the same image.
 
-The start is the plane facing the plane image's camera at `distance`, and every camera at that one's centre, each with a
-rotation found by a search on the coarsest level of the images' pyramids. The images must therefore be taken from roughly
-the same position, with their cameras' axes within about 0.3 radians. The optimization is then coarse to fine, on each
-level of the pyramids from the coarsest to `finest`, each from the result of the one above. A level's costs are the
-normalized cross-correlation residuals of the 6 × 6 blocks that tile the plane image, against each other image, with the
-robust `kernel`; and one `PlaneDistanceResidual`, which puts the plane at `distance` from the plane image's camera
-along the central pixel's ray. The focal length is optimized from level `focallevel` down, and constant on the coarser levels, whose
-few pixels hardly determine it.
+The start is the plane facing the plane image's camera at `distance`, and every camera with the same pose. The optimization
+is then coarse to fine, on each level of the images' pyramids of `nlevels` levels, from the coarsest to `finest`, each from
+the result of the one above. The coarsest level must therefore be small enough for the images to nearly match unaligned: 6
+levels reduce 800 × 600 images to 25 × 19. A level's costs are the normalized cross-correlation residuals of 6 × 6 blocks of
+the plane image, against each other image, with the robust `kernel`; and one `PlaneDistanceResidual`, which puts the plane at
+`distance` from the plane image's camera along the central pixel's ray. The blocks tile the plane image, but overlap, 2
+pixels apart, on levels with a side under 48 pixels, which few blocks would tile. The focal length is optimized from level
+`focallevel` down, and constant on the coarser levels, whose few pixels hardly determine it.
 
 The images determine the focal length only as far as their homographies depart from those of any other: poorly, if the
 cameras' motions between them are small or nearly parallel to a plane that they face.
 
 Returns a named tuple: `camera`, a `SimpleCamera` (`camera.f.val` is the focal length); `poses`, a `Pose3D` per image,
-from the world frame to the image's camera frame (the identity for the fixed image); `plane`, a `UnitQuaternion` in the plane image's
-camera frame; `distance`, the plane's distance along the central pixel's ray; and `levels`, for each level, its `level`,
-`npatches`, `iterations`, `startcost`, `cost`, `focal` and `time` in seconds.
+from the world frame to the image's camera frame (the identity for the fixed image); `plane`, a `UnitQuaternion` in the
+plane image's camera frame; `distance`, the plane's distance along the central pixel's ray; and `levels`, for each level,
+its `level`, `npatches`, `iterations`, `startcost`, `cost`, `focal` and `time` in seconds.
 """
 function alignplanarscene(images::AbstractVector{<:AbstractMatrix}, focal::Real; fixed::Integer = 1, planeimage::Integer = fixed,
                           distance::Real = 1.0, kernel = GemanMcclureKernel(0.5), jacobian = ForwardJacobian(),
-                          finest::Integer = 1, focallevel::Integer = 2,
+                          nlevels::Integer = 6, finest::Integer = 1, focallevel::Integer = 2,
                           options::OptimizationOptions = OptimizationOptions(; iterator = :levenbergmarquardt, maxiters = 100, reldcost = 1e-5, dstep = 1e-7))
     allequal(size.(images)) || throw(DimensionMismatch("the images must be the same size"))
     c = imagecentre(images[planeimage])
-    pyramids = [ImagePyramid(Image(im, c[1], c[2], 1.0; fill = 128)) for im in images]
+    pyramids = [imagepyramid(Image(im, c[1], c[2], 1.0; fill = 128), nlevels) for im in images]
     n = length(images)
     # The variables: the camera, every image's pose (image i's is variable i + 1), then the plane
     camera, plane = SimpleCamera(Float64(focal)), UnitQuaternion(0, 0, 1, -distance)
     variables = Variable[camera; fill(Pose3D(), n); plane]
     levels = []
-    for l in length(pyramids[planeimage].level):-1:finest
+    for l in nlevels:-1:finest
         source = pyramids[planeimage].level[l]
-        patches = [NCCPatch(source, pixel2image(source.imscale, X); level = l, kernel, jacobian) for X in imageblocks(size(source))]
-        if isempty(levels)
-            # The rotations found are relative to the plane image: make them relative to the fixed one
-            rotations = [i == planeimage ? Rotation3DR() : searchrotation(patches, pyramids[i], camera, plane, distance, options) for i in 1:n]
-            for i in setdiff(1:n, fixed)
-                variables[i+1] = Pose3D(Rotation3DR(rotations[i].m * rotations[fixed].m'), Point3D())
-            end
-        end
+        patches = [NCCPatch(source, pixel2image(source.imscale, X); level = l, kernel, jacobian) for X in imageblocks(size(source), minimum(size(source)) < 48 ? 2 : 6)]
         unfixed = setdiff(l <= focallevel ? (1:n+2) : (2:n+2), fixed + 1)
         t = @elapsed r = alignlevel!(variables, patches, pyramids, planeimage, distance, options, unfixed)
         push!(levels, (; level = l, npatches = length(patches), iterations = r.niterations, r.startcost, cost = r.bestcost, focal = variables[1].f.val, time = t))
@@ -129,27 +131,6 @@ end
 
 # The centre of an image, in pixel coordinates (x, y)
 imagecentre(image) = SVector((size(image, 2) + 1) / 2, (size(image, 1) + 1) / 2)
-
-# The start of an image's pose relative to the plane image, found on the coarsest level: a rotation, with no translation.
-# Of a grid of rotations (about the camera's x and y axes up to ±0.3 radians in steps of 0.03, which at a focal length of 700 pixels are shifts of up to 210
-# pixels in steps of 21; and about its z axis up to ±0.6 in steps of 0.1), the `ntries` lowest local minima of the cost are
-# each optimized, with the plane but not the camera, and the one that reaches the least cost is the start
-function searchrotation(patches::Vector, target::ImagePyramid, camera, plane, distance, options; ntries = 10)
-    source = Pose3D()
-    residuals = [NCCPatchResidual(patch, target) for patch in patches]
-    poses = [Pose3D(Rotation3DR(0.0, 0.0, rz) * Rotation3DR(rx, ry, 0.0), Point3D()) for rx in -0.3:0.03:0.3, ry in -0.3:0.03:0.3, rz in -0.6:0.1:0.6]
-    # Without translation, the homography doesn't depend on the plane
-    costs = map(poses) do pose
-        W = HomographyWarp(planehomography(camera, source, pose, plane))
-        return sum(r -> computecost(r, W), residuals)
-    end
-    neighbours(i) = max(first(CartesianIndices(costs)), i - oneunit(i)):min(last(CartesianIndices(costs)), i + oneunit(i))
-    minima = filter(i -> costs[i] == minimum(view(costs, neighbours(i))), CartesianIndices(costs))
-    starts = poses[first(sort(vec(minima); by = i -> costs[i]), ntries)]
-    # The source image is only a pose here: its pyramid isn't used
-    best = argmin(pose -> alignlevel!(Variable[camera, source, pose, plane], patches, [target, target], 1, distance, options, [3, 4]).bestcost, starts)
-    return best.rot
-end
 
 # Optimize the variables with the indices `unfixed` on one level: every patch, of image `planeimage`, against every other image
 function alignlevel!(variables, patches::Vector{P}, pyramids::Vector, planeimage, distance, options, unfixed) where P
@@ -204,6 +185,9 @@ grayimage(file) = [0.299 * 255 * Float64(red(p)) + 0.587 * 255 * Float64(green(p
 Align the 4 images of one scene of VisualGeometryDatasets' graffiti2 dataset (downloaded on first use) with
 [`alignplanarscene`](@ref), to which `kwargs` go. The scene (1 to 7) is chosen at random, from `seed` if given, unless
 `scene` says.
+
+Every scene but 7 aligns, whichever the two images. In scene 7, image 1 is both shifted (by about 170 pixels) and rotated (by
+about 15 degrees) relative to images 3 and 4, and is aligned only with `planeimage = 2`.
 
 The images are from an iPhone 6s, reduced to 800 × 600, and the dataset doesn't give the camera's calibration. `focal` is
 the start of the focal length, in pixels, which is optimized, one for all the images. The phone's nominal focal length (29
