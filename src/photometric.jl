@@ -228,8 +228,8 @@ The whole patch moves by one homography, so the surface must be a plane, and the
 residual to be exact. Otherwise it is an approximation over the patch: for a parametric surface, a callable that
 holds the patch's position can return the homography of the surface's tangent plane there.
 
-The `patch` is static (its points an `SMatrix`), with a `HomographyWarp` as its `warp`; its `varind` is not used. The
-Jacobian is by the chain rule: that of the `NCCPatchResidual` with respect to the homography's update (as the patch's
+The `patch` has a `HomographyWarp` as its `warp`; its `varind` is not used. A dynamic patch's residuals share its buffers, as
+`NCCPatchResidual`'s do, and allocate their Jacobians. The Jacobian is by the chain rule: that of the `NCCPatchResidual` with respect to the homography's update (as the patch's
 `jacobian` chooses), times that of the update with respect to the variables', by forward-mode automatic differentiation of
 `homography`. The image is therefore differentiated in 8 directions, however many the variables' parameters.
 """
@@ -238,7 +238,7 @@ struct PlanarPatchResidual{VT<:Tuple, N, R<:NCCPatchResidual, F} <: AbstractResi
     homography::F           # The homography as a function of the variables
     varind::SVector{N, Int} # Indices of the variables
 end
-function PlanarPatchResidual{VT}(patch::NCCPatch{C, <:HomographyWarp, <:StaticMatrix}, target::Union{ImagePyramid, Image}, homography, varind) where {VT<:Tuple, C}
+function PlanarPatchResidual{VT}(patch::NCCPatch{C, <:HomographyWarp}, target::Union{ImagePyramid, Image}, homography, varind) where {VT<:Tuple, C}
     N = fieldcount(VT)
     length(varind) == N || throw(DimensionMismatch("$(length(varind)) variable indices given for $N variables"))
     ncc = NCCPatchResidual(patch, target)
@@ -255,8 +255,10 @@ computeresidual(res::PlanarPatchResidual, vars::Vararg{Any, N}) where N = comput
 function computeresjac(flags::StaticInt, res::PlanarPatchResidual, vars::Vararg{Any, N}) where N
     H = res.homography(vars...)
     r, J = computeresjac(static(1), res.ncc, HomographyWarp(H))
-    return r, J * homographyjacobian(flags, res.homography, inv(H), vars)
+    return r, chainrule(J, homographyjacobian(flags, res.homography, inv(H), vars))
 end
+chainrule(J::StaticMatrix, D::StaticMatrix) = J * D
+chainrule(J::Matrix, D::StaticMatrix) = J * Matrix(D) # A dynamic patch's Jacobian: BLAS
 # The derivative of the homography's update with respect to the updates of the variables whose bits are set in the flags
 homographyjacobian(flags::StaticInt, homography::F, Hinv, vars::Tuple) where F =
     ForwardDiff.jacobian(d -> homographyupdate(Hinv * homography(updateflagged(flags, vars, d)...)), zeros(SVector{dynamic(countflagged(flags, vars)), Float64}))

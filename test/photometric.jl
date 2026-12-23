@@ -185,6 +185,21 @@ end
         @test allocations(computeresjac, static(2^N - 2), res, vars...) == 0
     end
 
+    # A dynamic patch gives the residual and Jacobian of the static patch with the same points
+    points = dense_patches(SVector(60, 40, 67, 47), static(6))[1]
+    vars = (camera1, camera2, pose, plane)
+    for jacobian in (ForwardJacobian(), InverseJacobian(), ESMJacobian())
+        static_, dynamic_ = (PlanarPatchResidual{typeof(vars)}(NCCPatch(source, X; jacobian), source, twocameras, 1:4) for X in (points, Matrix(points)))
+        @test nres(dynamic_) == 36
+        @test computeresidual(dynamic_, vars...) ≈ computeresidual(static_, vars...)
+        for flags in (static(15), static(12), static(1))
+            rs, Js = computeresjac(static(dynamic(flags)), static_, vars...)
+            rd, Jd = computeresjac(static(dynamic(flags)), dynamic_, vars...)
+            @test rd ≈ rs
+            @test Jd ≈ Js
+        end
+    end
+
     # The number of indices must be the number of variables
     @test_throws DimensionMismatch PlanarPatchResidual{Tuple{Pose3D{Float64}, UnitQuaternion{Float64}}}(patch, source, ConstantCamera(K), SVector(1))
 
