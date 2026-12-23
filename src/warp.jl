@@ -15,6 +15,13 @@ function transform(warp::AbstractProjectiveWarp, point::StaticVector{2})
     return (M[SOneTo(2), SOneTo(2)] * point + M[SOneTo(2), 3]) / (M[3, SOneTo(2)]' * point + M[3, 3])
 end
 
+# The distance between the transforms of points one unit apart, around a point x: the larger of the lengths of the
+# transform's derivatives in x and in y (their lengths, not their elements, so that it doesn't depend on the warp's rotation)
+function samplespacing(warp, x::StaticVector{2})
+    J = ForwardDiff.jacobian(p -> transform(warp, p), x)
+    return sqrt(max(sum(abs2, J[:, 1]), sum(abs2, J[:, 2])))
+end
+
 macro defineprojectivewarp(name, flags)
     ndims = 0
     if flags & 1 == 1

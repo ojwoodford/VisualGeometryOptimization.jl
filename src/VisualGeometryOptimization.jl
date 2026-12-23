@@ -11,7 +11,7 @@ export ideal2image, image2ideal, ideal2distorted, distorted2ideal, convertlens #
 export sample, image2pixel, pixel2image, halfsize, baseimage # Image sampling and transformations
 export extract_edgelets, compute_order # Feature extraction
 export dense_patches, edgelet_patch, dso_patch, EDGELET_OFFSETS # Sample layouts
-export NCCPatch, NCCPatchResidual, PlanarPatchResidual, ForwardJacobian, InverseJacobian, ESMJacobian # Photometric residuals
+export PhotometricPatch, PhotometricResidual, PlanarPatchResidual, selectlevels!, ForwardJacobian, InverseJacobian, ESMJacobian, NCCCost, SSDCost # Photometric residuals
 export PlaneDistanceResidual # Plane residuals
 export PatchAlignment, align!, align # Photometric alignment
 export optimizeBAproblem, optimizeBALproblem, loadBALproblem, makeBALproblem 
@@ -26,7 +26,7 @@ using VisualGeometryDatasets: loadbaldataset, loadransac2020twoview
 import OptimizationVariableInterface: nvars, update
 using OptimizationVariableInterface: ZeroToInfScalar, ZeroToOneScalar
 import NLLSModel: ndeps, nres, varindices, vartypes, computeresidual, computeresjac, generatemeasurement, robustkernel
-using NLLSModel: Model, ModelWorkspace, AbstractResidual, SimpleError2, NoRobust, addvariable!, addcost!
+using NLLSModel: Model, ModelWorkspace, AbstractCost, AbstractResidual, SimpleError2, NoRobust, addvariable!, addcost!
 using SecondOrderOptimization: OptimizationOptions, optimize!, printoutcallback
 using PrecompileTools: @setup_workload, @compile_workload
 

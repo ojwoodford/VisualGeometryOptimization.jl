@@ -83,14 +83,6 @@ end
 # The warp that the residuals are differentiated by, on the i-th level from the coarsest
 levelwarp(i) = i == 1 ? ShiftRotateScaleWarp() : i <= 3 ? AffineWarp() : HomographyWarp()
 
-# The pyramid of an image, with `nlevels` levels, each half the size of the one before (ImagePyramid's own stops at a
-# smaller side of about 32 pixels)
-function imagepyramid(image::Image, nlevels)
-    level = [image]
-    foreach(_ -> push!(level, halfsize(level[end])), 2:nlevels)
-    return ImagePyramid(level)
-end
-
 """
     result = alignplanarscene(images, focal; fixed = 1, planeimage = fixed, distance = 1.0,
                               kernel = GemanMcclureKernel(0.5), jacobian = ForwardJacobian(), nlevels = 7, finest = 1,
@@ -114,6 +106,8 @@ is one patch, without a robust kernel. On the others the patches have the robust
 patches (see `edgelet_patch`), strong and spread out, if the plane image has that many edgelets on that level, otherwise
 overlapping 8 × 8 blocks, 2 pixels apart. The plane is optimized from level `planelevel` down, and the focal length from
 level `focallevel` down; they are constant on the coarser levels, whose few pixels hardly determine them.
+A level's patches are of that level of the plane image. Each is compared with the level of the other image on which its
+samples are closest to one pixel apart, at the start of the level's optimization (see `selectlevels!`).
 The residuals are those of the whole homography on every level, but are differentiated only by its shift, rotation and scale
 (a `ShiftRotateScaleWarp`) on the coarsest level, and by its affine part (an `AffineWarp`) on the next 2, which is faster.
 
@@ -131,7 +125,7 @@ function alignplanarscene(images::AbstractVector{<:AbstractMatrix}, focal::Real;
                           options::OptimizationOptions = OptimizationOptions(; iterator = :levenbergmarquardt, maxiters = 100, reldcost = 1e-5, dstep = 1e-7))
     allequal(size.(images)) || throw(DimensionMismatch("the images must be the same size"))
     c = imagecentre(images[planeimage])
-    pyramids = [imagepyramid(Image(im, c[1], c[2], 1.0; fill = 128), nlevels) for im in images]
+    pyramids = [ImagePyramid(Image(im, c[1], c[2], 1.0; fill = 128); nlevels) for im in images]
     n = length(images)
     # The variables: the camera, every image's pose (image i's is variable i + 1), then the plane
     camera, plane = SimpleCamera(Float64(focal)), UnitQuaternion(0, 0, 1, -distance)
@@ -140,7 +134,7 @@ function alignplanarscene(images::AbstractVector{<:AbstractMatrix}, focal::Real;
     for l in nlevels:-1:finest
         source = pyramids[planeimage].level[l]
         warp = levelwarp(nlevels - l + 1)
-        makepatch(X, kernel) = NCCPatch(source, pixel2image(source.imscale, X); level = l, warp, kernel, jacobian)
+        makepatch(X, kernel) = PhotometricPatch(source, pixel2image(source.imscale, X); level = l, warp, kernel, jacobian)
         patches = l == nlevels ? [makepatch(wholeimage(size(source)), NoRobust())] : [makepatch(X, kernel) for X in levelpatches(baseimage(source), nedgelets)]
         unfixed = setdiff(2:n+1, fixed + 1) # The poses
         l <= planelevel && push!(unfixed, n + 2) # The plane
@@ -168,6 +162,7 @@ function alignlevel!(variables, patches::Vector{P}, pyramids::Vector, planeimage
         addcost!(model, patchresidual(deepcopy(patch), pyramids[i], SVector(1, planeimage + 1, i + 1, planeindex)))
     end
     planeindex in unfixed && addcost!(model, gauge) # A constant plane is at its distance already
+    selectlevels!(model) # Each residual samples its target where its samples are closest to one pixel apart, given the start
     result = optimize!(model, options; unfixed)
     variables .= model.variables
     return result
@@ -192,7 +187,7 @@ end
 function overlayfigure(images, planeimage, result)
     level = result.levels[end].level
     c = imagecentre(images[planeimage])
-    ims = [imagepyramid(Image(im, c[1], c[2], 1.0; fill = sum(im) / length(im)), level).level[level] for im in images]
+    ims = [ImagePyramid(Image(im, c[1], c[2], 1.0; fill = sum(im) / length(im)); nlevels = level).level[level] for im in images]
     others = setdiff(eachindex(images), planeimage)
     panel(i, warp, title) = plot(overlay(ims[planeimage], ims[i], warp); title, titlefontsize = 10, framestyle = :none, legend = false)
     warp(i) = HomographyWarp(planehomography(result.camera, result.poses[planeimage], result.poses[i], result.plane))
