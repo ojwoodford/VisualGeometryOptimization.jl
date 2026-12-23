@@ -67,6 +67,7 @@ const inverse = VisualGeometryOptimization.inverse
     q = UnitQuaternion(0.3, -0.5, 0.2, 0.7)
     @test nvars(q) === static(3)
     @test Rotation3DR(q).m ≈ Rotation3DR(UnitQuaternion(-q.v)).m
+    @test Rotation3DL(q).m == Rotation3DR(q).m
     for scale in (1e-6, 1e-4, 1.0, 3.0) # Either side of the Taylor series' threshold
         δ = scale * normalize(SVector(0.4, -0.7, 0.2))
         @test norm(update(q, δ).v) ≈ 1
