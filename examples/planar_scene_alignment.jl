@@ -60,10 +60,17 @@ patchresidual(patch, target, varind) = PlanarPatchResidual{Tuple{Camera, Pose, P
 
 ######## Alignment ########
 
-# The 6 × 6 blocks of points, `step` pixels apart (6: they tile it), that cover an image, in its pixel coordinates
-function imageblocks((h, w)::Tuple, step)
-    block = dense_patches(SVector(0, 0, 7, 7), static(6))[1]
-    starts(n) = 1+(n-7)%step÷2:step:n-6
+# The patches of one level of the plane image, in its pixel coordinates: `nedgelets` edgelet patches (16 points across an
+# edge), the strongest edgelets spread out over the image, if it has as many, otherwise 8 × 8 blocks
+function levelpatches(image::AbstractMatrix, nedgelets)
+    X, dir, gradmag = extract_edgelets(image; mingradmag = 1) # Intensities 0 to 255
+    size(X, 2) >= nedgelets || return imageblocks(size(image))
+    return [edgelet_patch(X[:, i], dir[:, i]) for i in compute_order(X, log1p.(gradmag), nedgelets)]
+end
+# The 8 × 8 blocks of points, 2 pixels apart, that cover an image
+function imageblocks((h, w)::Tuple)
+    block = dense_patches(SVector(0, 0, 9, 9), static(8))[1]
+    starts(n) = 1+(n-9)%2÷2:2:n-8
     return [block .+ SVector(x, y) for x in starts(w) for y in starts(h)]
 end
 
@@ -78,7 +85,7 @@ end
 """
     result = alignplanarscene(images, focal; fixed = 1, planeimage = fixed, distance = 1.0,
                               kernel = GemanMcclureKernel(0.5), jacobian = ForwardJacobian(), nlevels = 6, finest = 1,
-                              focallevel = 2, options = OptimizationOptions(...))
+                              focallevel = 2, nedgelets = 300, options = OptimizationOptions(...))
 
 Optimize jointly the poses of all the `images` but the `fixed` one, the plane that they all show, and their focal length,
 the same for all, from the start `focal`, in pixels. The images are gray matrices of the same size, with intensities 0 to
@@ -91,11 +98,12 @@ compared with the other images are that image's. By default the two are the same
 The start is the plane facing the plane image's camera at `distance`, and every camera with the same pose. The optimization
 is then coarse to fine, on each level of the images' pyramids of `nlevels` levels, from the coarsest to `finest`, each from
 the result of the one above. The coarsest level must therefore be small enough for the images to nearly match unaligned: 6
-levels reduce 800 × 600 images to 25 × 19. A level's costs are the normalized cross-correlation residuals of 6 × 6 blocks of
-the plane image, against each other image, with the robust `kernel`; and one `PlaneDistanceResidual`, which puts the plane at
-`distance` from the plane image's camera along the central pixel's ray. The blocks tile the plane image, but overlap, 2
-pixels apart, on levels with a side under 48 pixels, which few blocks would tile. The focal length is optimized from level
-`focallevel` down, and constant on the coarser levels, whose few pixels hardly determine it.
+levels reduce 800 × 600 images to 25 × 19. A level's costs are the normalized cross-correlation residuals of patches of the
+plane image, against each other image, with the robust `kernel`; and one `PlaneDistanceResidual`, which puts the plane at
+`distance` from the plane image's camera along the central pixel's ray. The patches are `nedgelets` edgelet patches (see
+`edgelet_patch`), strong and spread out, on the levels where the plane image has that many edgelets, and on the others
+overlapping 8 × 8 blocks, 2 pixels apart. The focal length is optimized from level `focallevel` down, and constant on the
+coarser levels, whose few pixels hardly determine it.
 
 The images determine the focal length only as far as their homographies depart from those of any other: poorly, if the
 cameras' motions between them are small or nearly parallel to a plane that they face.
@@ -107,7 +115,7 @@ its `level`, `npatches`, `iterations`, `startcost`, `cost`, `focal` and `time` i
 """
 function alignplanarscene(images::AbstractVector{<:AbstractMatrix}, focal::Real; fixed::Integer = 1, planeimage::Integer = fixed,
                           distance::Real = 1.0, kernel = GemanMcclureKernel(0.5), jacobian = ForwardJacobian(),
-                          nlevels::Integer = 6, finest::Integer = 1, focallevel::Integer = 2,
+                          nlevels::Integer = 6, finest::Integer = 1, focallevel::Integer = 2, nedgelets::Integer = 300,
                           options::OptimizationOptions = OptimizationOptions(; iterator = :levenbergmarquardt, maxiters = 100, reldcost = 1e-5, dstep = 1e-7))
     allequal(size.(images)) || throw(DimensionMismatch("the images must be the same size"))
     c = imagecentre(images[planeimage])
@@ -119,7 +127,7 @@ function alignplanarscene(images::AbstractVector{<:AbstractMatrix}, focal::Real;
     levels = []
     for l in nlevels:-1:finest
         source = pyramids[planeimage].level[l]
-        patches = [NCCPatch(source, pixel2image(source.imscale, X); level = l, kernel, jacobian) for X in imageblocks(size(source), minimum(size(source)) < 48 ? 2 : 6)]
+        patches = [NCCPatch(source, pixel2image(source.imscale, X); level = l, kernel, jacobian) for X in levelpatches(baseimage(source), nedgelets)]
         unfixed = setdiff(l <= focallevel ? (1:n+2) : (2:n+2), fixed + 1)
         t = @elapsed r = alignlevel!(variables, patches, pyramids, planeimage, distance, options, unfixed)
         push!(levels, (; level = l, npatches = length(patches), iterations = r.niterations, r.startcost, cost = r.bestcost, focal = variables[1].f.val, time = t))
