@@ -142,7 +142,7 @@ function alignplanarscene(images::AbstractVector{<:AbstractMatrix}, focal::Real;
     for l in nlevels:-1:finest
         source = pyramids[planeimage].level[l]
         warp = levelwarp(nlevels - l + 1)
-        makepatch(X, kernel) = NCCPatch(source, pixel2image(source.imscale, X); level = l, warp, kernel, jacobian)
+        makepatch(X, kernel) = PhotometricPatch(source, pixel2image(source.imscale, X); level = l, warp, kernel, jacobian)
         patches = l == nlevels ? [makepatch(wholeimage(size(source)), NoRobust())] : [makepatch(X, kernel) for X in levelpatches(baseimage(source), nedgelets)]
         unfixed = setdiff(2:n+1, fixed + 1) # The poses
         l <= planelevel && push!(unfixed, n + 2) # The plane

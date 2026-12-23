@@ -1,6 +1,6 @@
 # Aligning a set of source patches to a target image pyramid by optimizing one warp
 
-# The points of a patch, as an NCCPatch takes
+# The points of a patch, as an PhotometricPatch takes
 const PatchPoints = Union{StaticMatrix{2}, AbstractVector{<:StaticVector{2}}}
 eachpoint(p::StaticMatrix{2, N}) where N = ntuple(i -> p[:, i], Val(N))
 eachpoint(p::AbstractVector) = p
@@ -10,9 +10,9 @@ eachpoint(p::AbstractVector) = p
                    kernel = NoRobust(), cost = NCCCost(), normalize = false, selectlevel = true, maxiters = 100, reldcost = 1e-4, dstep = 1e-6, maxstall = 3,
                    options = OptimizationOptions(; iterator = :dogleg, maxiters, reldcost, dstep, maxstall))
 
-The alignment of `patches` (a vector of patches of points in the source image, each as an [`NCCPatch`](@ref) takes and as
+The alignment of `patches` (a vector of patches of points in the source image, each as an [`PhotometricPatch`](@ref) takes and as
 [`dense_patches`](@ref), [`edgelet_patch`](@ref) or [`dso_patch`](@ref) give; or one such patch) to any target pyramid: an NLLSModel `Model`
-with one warp variable, of the type of `warp`, and an [`NCCPatchResidual`](@ref) per patch (an [`NCCPatch`](@ref), with
+with one warp variable, of the type of `warp`, and an [`PhotometricResidual`](@ref) per patch (an [`PhotometricPatch`](@ref), with
 the given `jacobian`, robust `kernel` and photometric `cost`, [`NCCCost`](@ref) or [`SSDCost`](@ref)), with the workspace and options to optimize it. The patches are of pyramid
 level `level`: `source` is the source image at that level, sampled once, here. With `selectlevel = true`, [`align!`](@ref)
 samples the target pyramid, for each patch, on the level where its samples are closest to one pixel apart at the start warp
@@ -56,7 +56,7 @@ function PatchAlignment(source::Image, patches::AbstractVector{<:PatchPoints}; l
     source = rescaled(source, s, c)
     # The pyramid the residuals share: until align! is given a target, its levels are all the source
     target = ImagePyramid(fill(source, level))
-    residuals = [NCCPatchResidual(NCCPatch(source, transformpoints(T, p), 1; level, warp, jacobian, kernel, cost), target) for p in patches]
+    residuals = [PhotometricResidual(PhotometricPatch(source, transformpoints(T, p), 1; level, warp, jacobian, kernel, cost), target) for p in patches]
     model = Model(typeof(warp), eltype(residuals))
     addvariable!(model, warp)
     for r in residuals
