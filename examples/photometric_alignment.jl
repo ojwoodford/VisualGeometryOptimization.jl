@@ -146,14 +146,13 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
 
     # The pyramids, in the base level's pixel coordinates; each level's patches, extracted in its pixel coordinates and
     # converted to the base's
-    spyr = ImagePyramid(Image(source, 0.0, 0.0, 1.0; fill = 128))
-    tpyr = ImagePyramid(Image(target, 0.0, 0.0, 1.0; fill = 128))
-    spyramid, tpyramid = spyr.level, tpyr.level
+    spyramid = ImagePyramid(Image(source, 0.0, 0.0, 1.0; fill = 128))
+    tpyramid = ImagePyramid(Image(target, 0.0, 0.0, 1.0; fill = 128))
     nlevels = min(length(spyramid), length(LEVELWARPS))
     patches = map(1:nlevels) do l
-        scale = spyramid[l].imscale
+        scale = getlevel(spyramid, l).imscale
         Cl = reduce(hcat, (image2pixel(scale, SVector(Cs[1, i], Cs[2, i])) for i in 1:4))
-        image = baseimage(spyramid[l])
+        image = baseimage(getlevel(spyramid, l))
         P = levelpatches(image, Cl, features, blocksize, nedgelets)
         P = filter(Q -> all(1 .<= Q .<= SVector(size(image, 2), size(image, 1))), P)
         return [pixel2image(scale, Q) for Q in P]
@@ -165,7 +164,7 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
     # its pixel coordinates; on the source, the region and the level's patches' points; on the target, the start's region
     # (dashed) and the current one, whose corners `draw` moves
     fig = Ref{Any}(nothing)
-    topixels(l, X) = X .* spyramid[l].imscale.scale .+ spyramid[l].imscale.offset # As image2pixel, for each column
+    topixels(l, X) = X .* getlevel(spyramid, l).imscale.scale .+ getlevel(spyramid, l).imscale.offset # As image2pixel, for each column
     # The overlay: the source's region resampled on a grid of about its size at the level, by the homography from the unit
     # square to the region's corners, and the target at the same points mapped by the current warp; the source green,
     # the target magenta, each with its gain and bias normalized, so that the regions match where the overlay is gray
@@ -186,19 +185,19 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
         return clamp.(0.5 .+ (A .- m) ./ (4 * max(sd, eps())), 0, 1)
     end
     function overlay(l, warp)
-        t = stretch([sample(tpyramid[l], transform(warp, x)) for x in grid[]])
+        t = stretch([sample(getlevel(tpyramid, l), transform(warp, x)) for x in grid[]])
         return RGB.(t, sourcegrid[], t)
     end
     function figure(l, warp)
-        ps = grayplot(baseimage(spyramid[l]); title = "Source, level $l: $(length(patches[l])) patches")
+        ps = grayplot(baseimage(getlevel(spyramid, l)); title = "Source, level $l: $(length(patches[l])) patches")
         X = topixels(l, reduce(hcat, patches[l]))
         scatter!(ps, X[1, :], X[2, :]; markersize = 1, markerstrokewidth = 0, color = :yellow)
         plot!(ps, boundary(topixels(l, Cs))...; color = :cyan, linewidth = 2)
-        pt = grayplot(baseimage(tpyramid[l]); title = "Target, level $l: $(nameof(LEVELWARPS[l]))")
+        pt = grayplot(baseimage(getlevel(tpyramid, l)); title = "Target, level $l: $(nameof(LEVELWARPS[l]))")
         plot!(pt, boundary(topixels(l, Ct))...; color = :red, linestyle = :dash, linewidth = 1.5)
         plot!(pt, boundary(topixels(l, mapcorners(warp, Cs)))...; color = :lime, linewidth = 2)
         grid[] = regiongrid(l)
-        sourcegrid[] = stretch([sample(spyramid[l], x) for x in grid[]])
+        sourcegrid[] = stretch([sample(getlevel(spyramid, l), x) for x in grid[]])
         po = plot(overlay(l, warp); title = "Regions: source green, target magenta", legend = false, framestyle = :none)
         fig[] = plot(ps, pt, po; layout = (1, 3), size = (2000, 560))
         showwindow(fig[])
@@ -222,7 +221,7 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
         isempty(patches[l]) && continue
         W = LEVELWARPS[l]
         display && Base.inferencebarrier(figure)(l, warps[end])
-        r = alignlevel(W(warps[end].mat), spyr, tpyr, l, patches[l], patchcost, kernel, jacobian, options)
+        r = alignlevel(W(warps[end].mat), spyramid, tpyramid, l, patches[l], patchcost, kernel, jacobian, options)
         push!(warps, HomographyWarp(r.warp.mat))
         display && Base.inferencebarrier(draw)(l, warps[end])
         push!(levels, (; level = l, warptype = W, npatches = length(patches[l]), r.iterations, r.startcost, r.cost))
@@ -234,7 +233,7 @@ end
 # Optimize a warp on one level, by VGO's PatchAlignment. A function barrier: the residuals' type depends on the level's warp
 # and patches, and on the cost
 function alignlevel(warp, source::ImagePyramid, target::ImagePyramid, level::Int, patches::Vector, cost, kernel, jacobian, options)
-    warp, r = align!(PatchAlignment(source.level[level], patches; level, warp, cost, kernel, jacobian, options), target, warp)
+    warp, r = align!(PatchAlignment(getlevel(source, level), patches; level, warp, cost, kernel, jacobian, options), target, warp)
     return (; warp, iterations = r.niterations, r.startcost, cost = r.bestcost)
 end
 

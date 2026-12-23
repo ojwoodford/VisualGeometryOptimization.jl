@@ -154,12 +154,12 @@ struct PhotometricResidual{C, W, P, V, I, K, J, B, N} <: AbstractResidual
     target::I  # Target pyramid or image
     level::Int # The level of the target pyramid sampled
 end
-PhotometricResidual(patch::PhotometricPatch, target::Union{ImagePyramid, Image}) = PhotometricResidual(patch, target, patch.level)
-PhotometricResidual(source::Image, points::AbstractVecOrMat, target::Union{ImagePyramid, Image}, varind::Integer; kwargs...) = PhotometricResidual(PhotometricPatch(source, points, varind; kwargs...), target)
+PhotometricResidual(patch::PhotometricPatch, target::Union{AbstractImagePyramid, Image}) = PhotometricResidual(patch, target, patch.level)
+PhotometricResidual(source::Image, points::AbstractVecOrMat, target::Union{AbstractImagePyramid, Image}, varind::Integer; kwargs...) = PhotometricResidual(PhotometricPatch(source, points, varind; kwargs...), target)
 
 # The image a residual samples: its level of the target
 targetimage(res::PhotometricResidual) = targetimage(res.target, res.level)
-targetimage(target::ImagePyramid, level::Int) = target.level[level]
+targetimage(target::AbstractImagePyramid, level::Int) = getlevel(target, level)
 targetimage(target::Image, ::Int) = target
 
 # The identity of a warp's type
@@ -274,7 +274,7 @@ struct PlanarPatchResidual{VT<:Tuple, N, R<:PhotometricResidual, F} <: AbstractR
     homography::F           # The homography as a function of the variables
     varind::SVector{N, Int} # Indices of the variables
 end
-function PlanarPatchResidual{VT}(patch::PhotometricPatch, target::Union{ImagePyramid, Image}, homography, varind) where VT<:Tuple
+function PlanarPatchResidual{VT}(patch::PhotometricPatch, target::Union{AbstractImagePyramid, Image}, homography, varind) where VT<:Tuple
     N = fieldcount(VT)
     length(varind) == N || throw(DimensionMismatch("$(length(varind)) variable indices given for $N variables"))
     photometric = PhotometricResidual(patch, target)
@@ -340,6 +340,8 @@ selectlevels!(costs::Vector{<:Union{PhotometricResidual, PlanarPatchResidual}}, 
 # The residual, on the level selected by its variables
 function selectlevel(res::PhotometricResidual, warp)
     p = res.patch
-    return PhotometricResidual(p, res.target, nearestlevel(res.target, samplespacing(warp, p.centre) * p.pixelsize, p.level))
+    selected = PhotometricResidual(p, res.target, nearestlevel(res.target, samplespacing(warp, p.centre) * p.pixelsize, p.level))
+    targetimage(selected) # Computes the level, if it is the first use of it, now rather than during the optimization
+    return selected
 end
 selectlevel(res::R, vars...) where R<:PlanarPatchResidual = R(selectlevel(res.photometric, castwarp(identitywarp(res.photometric), res.homography(vars...))), res.homography, res.varind)

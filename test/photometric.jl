@@ -40,8 +40,8 @@ allocations(f::F, args::Vararg{Any, N}) where {F, N} = (f(args...); @allocated f
             @test collect(computeresidual(res2, W)) ≈ collect(computeresidual(PhotometricResidual(source, points, other, 1), W))
             # A patch of pyramid level 2 samples level 2 of a source and a target pyramid
             pyramid = ImagePyramid(source)
-            r2 = collect(computeresidual(PhotometricResidual(PhotometricPatch(pyramid.level[2], points; level = 2), pyramid), W))
-            @test r2 ≈ collect(computeresidual(PhotometricResidual(pyramid.level[2], points, pyramid.level[2], 1), W))
+            r2 = collect(computeresidual(PhotometricResidual(PhotometricPatch(getlevel(pyramid, 2), points; level = 2), pyramid), W))
+            @test r2 ≈ collect(computeresidual(PhotometricResidual(getlevel(pyramid, 2), points, getlevel(pyramid, 2), 1), W))
 
             # Zero residual at the identity on the same image
             @test maximum(abs, computeresidual(res, HomographyWarp())) < 1e-12
@@ -258,12 +258,12 @@ end
 @testset "selectlevels!" begin
     im = [128 + 60 * sin(c / 7) * cos(r / 5) + 30 * sin((r + c) / 11) for r in 1:256, c in 1:256]
     pyramid = ImagePyramid(Image(im, 0.0, 0.0, 1.0; fill = 128)) # 4 levels
-    @test length(pyramid.level) == 4
+    @test length(pyramid) == 4
     scaling(s) = SMatrix{3, 3}(s, 0.0, 0.0, 0.0, s, 0.0, 3.0, 4.0, 1.0)
     points = dense_patches(SVector(60, 40, 67, 47), static(6))[1]
     selected(model) = only(only(values(model.costs))).level
     for X in (points, [points[:, i] for i in 1:36]), l in 1:3
-        patch = PhotometricPatch(pyramid.level[l], X; level = l)
+        patch = PhotometricPatch(getlevel(pyramid, l), X; level = l)
         res = PhotometricResidual(patch, pyramid)
         @test res.level == l # Until one is selected
         model = Model(HomographyWarp{Float64}, typeof(res))
@@ -277,7 +277,7 @@ end
             @test selectlevels!(model) === model
             level = clamp(l + offset, 1, 4)
             @test selected(model) == level
-            @test copy(computeresidual(only(only(values(model.costs))), W)) ≈ copy(computeresidual(PhotometricResidual(patch, pyramid.level[level]), W))
+            @test copy(computeresidual(only(only(values(model.costs))), W)) ≈ copy(computeresidual(PhotometricResidual(patch, getlevel(pyramid, level)), W))
         end
     end
 
@@ -286,7 +286,7 @@ end
     K = calibration(camera)
     vars = (Pose3D(0.0, 0.0, 0.0, 0.0, 0.0, -0.5), UnitQuaternion(0, 0, 1, -1)) # Twice as close to the plane
     for warp in (HomographyWarp(), ShiftRotateScaleWarp())
-        res = PlanarPatchResidual{typeof(vars)}(PhotometricPatch(pyramid.level[1], points; warp), pyramid, ConstantCamera(K), SVector(1, 2))
+        res = PlanarPatchResidual{typeof(vars)}(PhotometricPatch(getlevel(pyramid, 1), points; warp), pyramid, ConstantCamera(K), SVector(1, 2))
         gauge = PlaneDistanceResidual(camera, SVector(128.0, 128.0), 1.0, 2)
         model = Model(Union{Pose3D{Float64}, UnitQuaternion{Float64}}, Union{typeof(res), typeof(gauge)})
         foreach(v -> addvariable!(model, v), vars)

@@ -37,7 +37,7 @@ have similar scales. The warp given to [`align!`](@ref) and returned by it is al
 """
 struct PatchAlignment{W, M, P, WS, O}
     model::M
-    target::P   # The pyramid every residual samples: align! sets its levels to the target's
+    target::RescaledPyramid{P} # The pyramid every residual samples: that given to align!, in the optimization coordinates
     level::Int  # The patches' level
     selectlevel::Bool # Whether align! selects the target's level for each patch, or samples the patches' level
     workspace::WS
@@ -53,9 +53,9 @@ function PatchAlignment(source::Image, patches::AbstractVector{<:PatchPoints}; l
     T, Tinv = pretransform(patches, normalize)
     s, c = Tinv[1, 1], Tinv[SOneTo(2), 3]
     level >= 1 || throw(ArgumentError("level must be at least 1"))
+    # The pyramid the residuals share: of the source, until align! is given a target
+    target = RescaledPyramid(ImagePyramid(source), s, c)
     source = rescaled(source, s, c)
-    # The pyramid the residuals share: until align! is given a target, its levels are all the source
-    target = ImagePyramid(fill(source, level))
     residuals = [PhotometricResidual(PhotometricPatch(source, transformpoints(T, p), 1; level, warp, jacobian, kernel, cost), target) for p in patches]
     model = Model(typeof(warp), eltype(residuals))
     addvariable!(model, warp)
@@ -63,7 +63,7 @@ function PatchAlignment(source::Image, patches::AbstractVector{<:PatchPoints}; l
         addcost!(model, r)
     end
     workspace = ModelWorkspace(model, options; numthreads = static(1))
-    return PatchAlignment{typeof(warp), typeof(model), typeof(target), typeof(workspace), typeof(options)}(model, target, level, selectlevel, workspace, options, T)
+    return PatchAlignment{typeof(warp), typeof(model), typeof(target.pyramid), typeof(workspace), typeof(options)}(model, target, level, selectlevel, workspace, options, T)
 end
 PatchAlignment(source::Image, patch::PatchPoints; kwargs...) = PatchAlignment(source, [patch]; kwargs...)
 
@@ -79,8 +79,6 @@ function pretransform(patches, normalize::Bool)
 end
 transformpoints(T, p::StaticMatrix{2}) = T[SOneTo(2), SOneTo(2)] * p .+ T[SOneTo(2), 3]
 transformpoints(T, p::AbstractVector) = [T[SOneTo(2), SOneTo(2)] * x + T[SOneTo(2), 3] for x in p]
-# An image whose coordinates are x' with x = s x' + c: the same pixels, with the scale composed
-rescaled(image::Image, s, c) = Image(image.iminterpolator, ImageScale(image2pixel(image.imscale, c), s * image.imscale.scale))
 
 """
     warp, result = align!(alignment::PatchAlignment, target::ImagePyramid, warp)
@@ -88,9 +86,9 @@ rescaled(image::Image, s, c) = Image(image.iminterpolator, ImageScale(image2pixe
 Optimize the warp of `alignment` against the `target` pyramid from the start `warp` (of its warp type, from source to
 target image coordinates), and return the final warp (the best found, of the same type, its matrix scaled so that `warp.mat[3, 3] == 1`) and
 SecondOrderOptimization's `OptimizationResult` (`startcost`, `bestcost`, `niterations`, `termination`, timings and
-counts). The alignment's patches, model and workspace are reused: this sets the levels of the pyramid the residuals
-share to the target's (references, no copy of pixels), the start, and the level that each patch samples (once: it is
-constant during the optimization, see [`selectlevels!`](@ref)), and builds nothing. It modifies the alignment's warp variable, its workspace and the buffers of
+counts). The alignment's patches, model and workspace are reused: this sets the pyramid that the residuals
+share to the target (a reference, no copy of pixels), the start, and the level that each patch samples (once: it is
+constant during the optimization, see [`selectlevels!`](@ref)), and builds nothing but the levels of the target that are sampled and not yet computed. It modifies the alignment's warp variable, its workspace and the buffers of
 its dynamic patches, none of which carries over to the next call. The optimizer is given no callback (SecondOrderOptimization's `nullcallback`), so the solve
 precompiled for each warp type (src/precompile.jl) serves every caller.
 """
@@ -98,14 +96,8 @@ function align!(alignment::PatchAlignment{W, M, P}, target::ImagePyramid, warp::
     T = alignment.pretransform
     model = alignment.model
     typeof(target) === P || throw(ArgumentError("the target is an $(typeof(target)), not of the source's type $P"))
-    alignment.selectlevel || length(target.level) >= alignment.level || throw(ArgumentError("the target pyramid has no level $(alignment.level)"))
-    # The target's levels, in the optimization coordinates (x = s x' + c, as the source), in the residuals' pyramid
-    s = 1 / T[1, 1]
-    c = -s * T[SOneTo(2), 3]
-    levels = resize!(alignment.target.level, length(target.level))
-    for i in eachindex(levels)
-        levels[i] = rescaled(target.level[i], s, c)
-    end
+    alignment.selectlevel || length(target) >= alignment.level || throw(ArgumentError("the target pyramid has no level $(alignment.level)"))
+    alignment.target.pyramid = target
     model.variables[1] = W(T * warp.mat * inv(T))
     alignment.selectlevel && selectlevels!(model)
     result = optimize!(model, alignment.options; numthreads = static(1), workspace = alignment.workspace)
@@ -123,4 +115,4 @@ for the outputs. To align the same patches from several starts, or to several ta
 and call [`align!`](@ref).
 """
 align(source::Image, target::ImagePyramid, patches, warp; kwargs...) = align!(PatchAlignment(source, patches; warp, kwargs...), target, warp)
-align(source::Image, target::Image, patches, warp; kwargs...) = align(source, ImagePyramid([target]), patches, warp; kwargs...)
+align(source::Image, target::Image, patches, warp; kwargs...) = align(source, ImagePyramid(target; nlevels = 1), patches, warp; kwargs...)

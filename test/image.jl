@@ -23,13 +23,37 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
 
     # Test image pyramid generation
     impyr = ImagePyramid(Image(testimage("cameraman.tif"), 0.0, 0.0, 1.0))
-    @test length(impyr.level) == 5
-    @test size(impyr.level[1]) == (512, 512)
-    @test size(impyr.level[5]) == (32, 32)
+    @test length(impyr) == 5
+    @test size(getlevel(impyr, 1)) == (512, 512)
+    @test size(getlevel(impyr, 5)) == (32, 32)
+
+    # The levels are computed when first asked for, once, each the halfsize of the one before
+    impyr = ImagePyramid(Image(rand(100, 150), 1.0, 2.0, 3.0; fill = 5); nlevels = 6)
+    @test length(impyr) == 6
+    @test impyr.nbuilt == 1
+    level3 = getlevel(impyr, 3)
+    @test impyr.nbuilt == 3
+    @test baseimage(level3) == baseimage(halfsize(halfsize(getlevel(impyr, 1))))
+    @test level3.imscale == halfsize(halfsize(getlevel(impyr, 1))).imscale
+    @test sample(level3, SVector(-100.0, 0.0)) == 5
+    @test baseimage(getlevel(impyr, 3)) === baseimage(level3)
+    @test size(getlevel(impyr, 6)) == (4, 5)
+    @test_throws BoundsError getlevel(impyr, 7)
+    @test_throws BoundsError getlevel(impyr, 0)
+    @test_throws ArgumentError ImagePyramid(getlevel(impyr, 1); nlevels = 0)
+    @test length(ImagePyramid(getlevel(impyr, 1); nlevels = 7)) == 7 # 100 / 64 rounds up to 2 pixels
+    @test_throws ArgumentError ImagePyramid(getlevel(impyr, 1); nlevels = 8)
+    # Asked for by many tasks at once, every one gets the same levels
+    for _ in 1:20
+        impyr = ImagePyramid(Image(rand(256, 256), 0.0, 0.0, 1.0))
+        tasks = [Threads.@spawn baseimage(getlevel(impyr, 1 + i % 4)) for i in 1:32]
+        @test all(i -> fetch(tasks[i]) === baseimage(getlevel(impyr, 1 + i % 4)), 1:32)
+    end
 
     # Test sampling from the image: points are (x, y), x the column, pixel centres at integers
+    impyr = ImagePyramid(Image(testimage("cameraman.tif"), 0.0, 0.0, 1.0))
     x = SVector(205.0, 267.0)
-    @test sample(impyr.level[1], x) == baseimage(impyr.level[1])[267, 205]
+    @test sample(getlevel(impyr, 1), x) == baseimage(getlevel(impyr, 1))[267, 205]
 
     # An asymmetric image: the value is 10 * row + column
     im = [10.0 * r + c for r in 1:4, c in 1:6]
@@ -58,9 +82,9 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
     # The pyramid's scaling matches its filter: a point samples the same at every level of a bilinear image
     im = [3.0 + 0.5 * c - 0.25 * r + 0.01 * r * c for r in 1:64, c in 1:96]
     impyr = ImagePyramid(Image(im, 2.0, -1.0, 1.5))
-    @test length(impyr.level) == 2
+    @test length(impyr) == 2
     for x in (SVector(10.3, 20.7), SVector(5.2, 15.2), SVector(30.0, 3.1))
-        @test sample(impyr.level[2], x) ≈ sample(impyr.level[1], x)
+        @test sample(getlevel(impyr, 2), x) ≈ sample(getlevel(impyr, 1), x)
     end
     @test image2pixel(halfsize(ImageScale(2.0, -1.0, 1.5)), SVector(10.0, 20.0)) ≈ image2pixel(ImageScale(2.0, -1.0, 1.5), SVector(10.0, 20.0)) ./ 2 .+ 0.25
 
@@ -84,12 +108,12 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
 
     # The level on which points are closest to one pixel apart
     impyr = ImagePyramid(Image(rand(128, 128), 0.0, 0.0, 2.0)) # Levels of 2, 1 and 0.5 pixels per unit
-    @test length(impyr.level) == 3
+    @test length(impyr) == 3
     level(spacing) = VisualGeometryOptimization.nearestlevel(impyr, spacing, 2)
     @test level.([0.01, 0.5, 0.7, 0.72, 1.0, 1.4, 1.42, 2.0, 100.0]) == [1, 1, 1, 2, 2, 2, 3, 3, 3]
     @test level.([0.0, Inf, NaN]) == [2, 2, 2]
     @test level.([nextfloat(0.0), floatmax()]) == [1, 3]
-    @test VisualGeometryOptimization.nearestlevel(impyr.level[1], 1.0, 3) == 3
+    @test VisualGeometryOptimization.nearestlevel(getlevel(impyr, 1), 1.0, 3) == 3
 
     # The coordinate conversions of a vector of points are those of each point
     points = [SVector(10.0, 20.0), SVector(-3.0, 4.5), SVector(0.0, 7.0)]

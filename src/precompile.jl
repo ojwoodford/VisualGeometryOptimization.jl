@@ -53,11 +53,11 @@ end
     @compile_workload begin
         # Images: from the matrices image loaders give, pyramids, sampling
         for m in (img, Gray.(N0f8.(img ./ 255)), RGB.(N0f8.(img ./ 255), N0f8.(img ./ 255), N0f8.(img ./ 255)))
-            ImagePyramid(Image(m, 0.0, 0.0, 1.0; fill = 128))
+            getlevel(ImagePyramid(Image(m, 0.0, 0.0, 1.0; fill = 128)), 1)
         end
         spyramid = ImagePyramid(Image(img, 0.0, 0.0, 1.0; fill = 128))
         tpyramid = ImagePyramid(Image(precompile_image(0.3), 0.0, 0.0, 1.0; fill = 128))
-        source, target = spyramid.level[1], tpyramid.level[1]
+        source, target = getlevel(spyramid, 1), getlevel(tpyramid, 1)
         sample(source, SVector(20.5, 21.5))
         sample(source, [SVector(20.5, 21.5), SVector(22.0, 23.0)])
         halfsize(source)
