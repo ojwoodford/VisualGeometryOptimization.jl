@@ -60,7 +60,7 @@ A patch for a normalized cross-correlation (NCC) residual: everything about it t
 built once and used against any number of target images (with [`NCCPatchResidual`](@ref) or [`align!`](@ref)).
 
 `level` is the pyramid level of the patch: `source` is the source image at that level, and a residual of the patch
-samples that level of a target pyramid.
+samples that level of a target pyramid, unless [`selectlevels!`](@ref) chooses another.
 
 `points` are the patch's points in the source image, `(x, y)` as [`sample`](@ref): a `2 × N` `SMatrix` (a static
 residual length, for small patches, such as those of [`edgelet_patch`](@ref) or the blocks of [`dense_patches`](@ref))
@@ -77,7 +77,9 @@ evaluated concurrently.
 struct NCCPatch{C<:AbstractJacobianStrategy, W, P, V, K, J, B}
     points::P   # Source points: a static 2 x N matrix, or a Vector of SVectors (a dynamic patch)
     source::V   # Normalized source samples
-    level::Int  # The pyramid level sampled
+    level::Int  # The pyramid level of the source
+    centre::SVector{2, Float64} # The mean of the points
+    pixelsize::Float64          # The size of the source's pixels, in image coordinates
     varind::Int # Index of the warp variable
     kernel::K   # Robust kernel
     jinverse::J # The source's Jacobian at the identity (inverse and ESM), or nothing
@@ -88,7 +90,7 @@ function NCCPatch(source::Image, points::StaticMatrix{2, N}, varind::Integer = 1
     t = mean0norm1!!(warpsample(source, update(identitywarp(warp), warpseeds(Float64, nvars(warp))), X))
     values, Jinv = forwardresjac(t, zeros(SVector{N, Float64}))
     Jinv = storedjacobian(jacobian, Jinv)
-    return NCCPatch{typeof(jacobian), typeof(warp), typeof(X), typeof(values), typeof(kernel), typeof(Jinv), Nothing}(X, values, level, varind, kernel, Jinv, nothing)
+    return NCCPatch{typeof(jacobian), typeof(warp), typeof(X), typeof(values), typeof(kernel), typeof(Jinv), Nothing}(X, values, level, SVector{2, Float64}(sum(X; dims = 2)) / N, source.imscale.invscale, varind, kernel, Jinv, nothing)
 end
 function NCCPatch(source::Image, points::AbstractVector{<:StaticVector{2}}, varind::Integer = 1; level::Integer = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian::AbstractJacobianStrategy = ForwardJacobian())
     X = Vector{SVector{2, Float64}}(points)
@@ -99,20 +101,21 @@ function NCCPatch(source::Image, points::AbstractVector{<:StaticVector{2}}, vari
     t = mean0norm1!!(sampleat!(buffers.duals, source, update(identitywarp(warp), warpseeds(Float64, nvars(warp))), X))
     values = ForwardDiff.value.(t)
     Jinv = storedjacobian(jacobian, [ForwardDiff.partials(t[i], j) for i in 1:N, j in 1:K])
-    return NCCPatch{typeof(jacobian), typeof(warp), typeof(X), typeof(values), typeof(kernel), typeof(Jinv), typeof(buffers)}(X, values, level, varind, kernel, Jinv, buffers)
+    return NCCPatch{typeof(jacobian), typeof(warp), typeof(X), typeof(values), typeof(kernel), typeof(Jinv), typeof(buffers)}(X, values, level, sum(X) / N, source.imscale.invscale, varind, kernel, Jinv, buffers)
 end
 
 """
-    NCCPatchResidual(patch::NCCPatch, target::Union{ImagePyramid, Image})
+    NCCPatchResidual(patch::NCCPatch, target::Union{ImagePyramid, Image}, level = patch.level)
     NCCPatchResidual(source::Image, points, target, varind; level, warp, kernel, jacobian)
 
 A normalized cross-correlation (NCC) residual of one patch against a target image, an NLLSModel `AbstractResidual` of
 one variable, the warp from source to target image coordinates, `model.variables[patch.varind]`. It holds only the
 [`NCCPatch`](@ref) and the target, so making one for another target is cheap and copies no data; the second form builds
-the patch too (see [`NCCPatch`](@ref) for the keywords). The target is a pyramid, of which the patch samples its own
-level, or an `Image`, taken to be that level.
+the patch too (see [`NCCPatch`](@ref) for the keywords). The target is a pyramid, of which the residual samples `level`,
+by default the patch's own (see [`selectlevels!`](@ref) to choose it by the warp's scale), or an `Image`, sampled whatever
+the level.
 
-The residual at a warp `W` is the target (at the patch's level) sampled at `W`'s transform of the patch's points, normalized as the source,
+The residual at a warp `W` is the target (at the residual's level) sampled at `W`'s transform of the patch's points, normalized as the source,
 minus the normalized source. Its Jacobian (as the patch's `jacobian` chooses) is with respect to the warp's update `δ`
 (right composition, `W · G(δ)`, as the warp's `update`), at `δ = 0`, computed by forward-mode automatic differentiation
 through the sampling and the normalization. The cost is `0.5 · ρ(‖r‖²)` with `ρ` the patch's robust kernel
@@ -126,12 +129,14 @@ A dynamic patch's residual and Jacobian are written into the patch's buffers, so
 """
 struct NCCPatchResidual{C, W, P, V, I, K, J, B} <: AbstractResidual
     patch::NCCPatch{C, W, P, V, K, J, B}
-    target::I # Target pyramid or image
+    target::I  # Target pyramid or image
+    level::Int # The level of the target pyramid sampled
 end
+NCCPatchResidual(patch::NCCPatch, target::Union{ImagePyramid, Image}) = NCCPatchResidual(patch, target, patch.level)
 NCCPatchResidual(source::Image, points::AbstractVecOrMat, target::Union{ImagePyramid, Image}, varind::Integer; kwargs...) = NCCPatchResidual(NCCPatch(source, points, varind; kwargs...), target)
 
-# The image a residual samples: its patch's level of the target
-targetimage(res::NCCPatchResidual) = targetimage(res.target, res.patch.level)
+# The image a residual samples: its level of the target
+targetimage(res::NCCPatchResidual) = targetimage(res.target, res.level)
 targetimage(target::ImagePyramid, level::Int) = target.level[level]
 targetimage(target::Image, ::Int) = target
 
@@ -287,3 +292,32 @@ homographyjacobian(flags::StaticInt, homography::F, Hinv, vars::Tuple, N::Static
     end
     return Expr(:tuple, updated...)
 end
+
+"""
+    selectlevels!(model::Model)
+
+Choose the level of the target pyramid that each photometric residual of `model` ([`NCCPatchResidual`](@ref) or
+[`PlanarPatchResidual`](@ref)) samples, given the model's current variables: the level on which the samples are closest to
+one pixel apart, which reduces aliasing where the target shows the patch larger than the source does. Returns `model`.
+
+The samples' spacing is that of the source's pixels (at the patch's level), warped to the target at the patch's centre: the
+larger of the lengths of the warp's derivatives in `x` and `y` there. It is compared with one pixel in ratio, so the level
+changes at a factor of √2, and limited to the levels that the pyramid has. (The source is sampled on the patch's level
+whatever its points' spacing, so it is the source's pixels, not the points, that the target's should match in size.)
+
+The levels then stay as they are until the next call, so the cost remains a continuous function of the variables: call this
+before each `optimize!`, as [`align!`](@ref) does. The model's other costs, and residuals of a target `Image`, are unchanged.
+"""
+function selectlevels!(model::Model)
+    foreach(costs -> selectlevels!(costs, model.variables), values(model.costs))
+    return model
+end
+selectlevels!(costs::Vector{<:AbstractCost}, ::Vector) = costs # Not photometric
+selectlevels!(costs::Vector{<:Union{NCCPatchResidual, PlanarPatchResidual}}, variables::Vector) = map!(res -> selectlevel(res, costvariables(res, variables)...), costs, costs)
+
+# The residual, on the level selected by its variables
+function selectlevel(res::NCCPatchResidual, warp)
+    p = res.patch
+    return NCCPatchResidual(p, res.target, nearestlevel(res.target, samplespacing(warp, p.centre) * p.pixelsize, p.level))
+end
+selectlevel(res::R, vars...) where R<:PlanarPatchResidual = R(selectlevel(res.ncc, castwarp(identitywarp(res.ncc), res.homography(vars...))), res.homography, res.varind)

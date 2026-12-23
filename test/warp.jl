@@ -68,3 +68,21 @@ transformallocations(H, x) = (transform(H, x); @allocated transform(H, x))
     @test fourpointhomography(Matrix(X), Matrix(transform(H, X))) ≈ Hk
     @test_throws DimensionMismatch fourpointhomography(X[:, 1:3], X[:, 1:3])
 end
+
+@testset "samplespacing" begin
+    samplespacing = VisualGeometryOptimization.samplespacing
+    x = SVector(12.0, -7.0)
+    # A shift, rotation and scale: the scale, whatever the rotation
+    for scale in (0.3, 1.0, 2.5), angle in (0.0, 0.4, pi / 4, 2.0)
+        s, c = scale .* sincos(angle)
+        @test samplespacing(ShiftRotateScaleWarp(SMatrix{3, 3}(c, s, 0.0, -s, c, 0.0, 5.0, 3.0, 1.0)), x) ≈ scale
+    end
+    # Foreshortened: that of the direction least compressed
+    @test samplespacing(AffineWarp(SMatrix{3, 3}(0.2, 0.0, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0, 1.0)), x) ≈ 0.9
+    # A homography: finite differences, at any scale of its matrix
+    H = SMatrix{3, 3}(1.2, 0.1, 1e-3, -0.3, 0.8, -2e-3, 2.3, -1.7, 1.0)
+    W = HomographyWarp(H)
+    fd(e) = norm(transform(W, x + 1e-5 * e) - transform(W, x - 1e-5 * e)) / 2e-5
+    @test samplespacing(W, x) ≈ max(fd(SVector(1, 0)), fd(SVector(0, 1))) rtol=1e-6
+    @test samplespacing(HomographyWarp(-3 * H), x) ≈ samplespacing(W, x)
+end

@@ -64,6 +64,26 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
     end
     @test image2pixel(halfsize(ImageScale(2.0, -1.0, 1.5)), SVector(10.0, 20.0)) ≈ image2pixel(ImageScale(2.0, -1.0, 1.5), SVector(10.0, 20.0)) ./ 2 .+ 0.25
 
+    # and it does for odd sizes too, whose last row or column is averaged with itself
+    for (h, w) in ((75, 101), (64, 37), (19, 25))
+        ramp = Image([3.0 + 0.5 * c - 0.25 * r for r in 1:h, c in 1:w], 2.0, -1.0, 1.5)
+        half = halfsize(ramp)
+        @test size(half) == (cld(h, 2), cld(w, 2))
+        for p in (SVector(3.2, 4.1), SVector(w / 2, h / 2), SVector(w - 2.0, h - 2.0))
+            x = pixel2image(ramp.imscale, p)
+            @test sample(half, x) ≈ sample(ramp, x)
+        end
+    end
+    @test baseimage(halfsize(Image([1.0 2.0 5.0; 3.0 4.0 7.0; 9.0 11.0 13.0], 0.0, 0.0, 1.0))) == [2.5 6.0; 10.0 13.0]
+
+    # The level on which points are closest to one pixel apart
+    impyr = ImagePyramid(Image(rand(128, 128), 0.0, 0.0, 2.0)) # Levels of 2, 1 and 0.5 pixels per unit
+    @test length(impyr.level) == 3
+    level(spacing) = VisualGeometryOptimization.nearestlevel(impyr, spacing, 2)
+    @test level.([0.01, 0.5, 0.7, 0.72, 1.0, 1.4, 1.42, 2.0, 100.0]) == [1, 1, 1, 2, 2, 2, 3, 3, 3]
+    @test level.([0.0, Inf, NaN]) == [2, 2, 2]
+    @test VisualGeometryOptimization.nearestlevel(impyr.level[1], 1.0, 3) == 3
+
     # The coordinate conversions of a vector of points are those of each point
     points = [SVector(10.0, 20.0), SVector(-3.0, 4.5), SVector(0.0, 7.0)]
     imscale = ImageScale(2.0, -1.0, 1.5)

@@ -1,4 +1,4 @@
-using VisualGeometryOptimization, StaticArrays, Static, LinearAlgebra, Test
+using VisualGeometryOptimization, OptimizationVariableInterface, StaticArrays, Static, LinearAlgebra, Test
 
 @testset "align.jl" begin
     # A smooth source image, and a target that is it warped by a known homography Ht (source to target)
@@ -67,12 +67,43 @@ using VisualGeometryOptimization, StaticArrays, Static, LinearAlgebra, Test
         @test warp == warplevel
         @test result.bestcost == resultlevel.bestcost
         @test cornererror(warp) < cornererror(start) / 4
-        # A target without that level
-        @test_throws ArgumentError align!(alignment, ImagePyramid([target]), start)
+        # A target without that level: the closest it has, or an error if the patches' level is to be sampled
+        @test cornererror(align!(alignment, ImagePyramid([target]), start)[1]) < cornererror(start) / 4
+        fixed = PatchAlignment(spyramid.level[2], dense_patches(region, static(6)); level = 2, normalize, selectlevel = false)
+        @test align!(fixed, tpyramid, start)[1] == warp
+        @test_throws ArgumentError align!(fixed, ImagePyramid([target]), start)
     end
     @test_throws ArgumentError PatchAlignment(source, dense_patches(region, static(6)); level = 0)
     # The optimizer options given whole replace the stopping keywords
     options = VisualGeometryOptimization.OptimizationOptions(; iterator = :dogleg, maxiters = 2)
     _, result = align(source, target, dense_patches(region, static(6)), start; options, maxiters = 50)
     @test result.niterations <= 2
+end
+
+@testset "align! to scaled targets" begin
+    # A texture with detail up to a few pixels' wavelength, integrated over a target's pixels by averaging 8 x 8 samples of
+    # each, and a target that shows it scaled by `scale`
+    waves = [(cos(a), sin(a), 2pi / l, 3.1a) for (a, l) in ((0.3, 3.1), (1.2, 3.7), (2.1, 4.3), (2.8, 5.9), (0.8, 9.0), (1.7, 14.0), (2.5, 23.0), (0.1, 37.0))]
+    texture(x, y) = 128 + 12 * sum(w -> sin(w[3] * (w[1] * x + w[2] * y) + w[4]), waves)
+    offsets = ((1:8) .- 4.5) ./ 8
+    render(H, h, w) = Image([sum(begin p = transform(H, SVector(c + dx, r + dy)); texture(p[1], p[2]) end for dx in offsets, dy in offsets) / 64 for r in 1:h, c in 1:w], 0.0, 0.0, 1.0; fill = 128)
+    source = render(HomographyWarp(), 256, 256)
+    region = SVector(60, 60, 157, 157)
+    corners = (SVector(60.0, 60.0), SVector(157.0, 60.0), SVector(60.0, 157.0), SVector(157.0, 157.0))
+    for scale in (0.5, 1.0, 2.0)
+        s, c = scale .* sincos(0.3)
+        truth = HomographyWarp(SMatrix{3, 3}(c, s, 0.0, -s, c, 0.0, 120.0 * scale, 20.0 * scale, 1.0))
+        n = round(Int, 256 * scale) + 100
+        target = ImagePyramid(render(HomographyWarp(inv(truth.mat)), n, n))
+        cornererror(W) = maximum(x -> norm(transform(W, x) - transform(truth, x)), corners) / scale # In source pixels
+        start = update(truth, [0.5, -0.4, 0.003, 0.002, -0.002, 0.001, 0.0, 0.0])
+        errors, costs = map((true, false)) do selectlevel
+            warp, result = align!(PatchAlignment(source, dense_patches(region, static(6)); selectlevel), target, start)
+            return cornererror(warp), result.bestcost
+        end |> r -> (first.(r), last.(r))
+        @test errors[1] < 0.1
+        # Magnified, the target is sampled without aliasing on level 2, so it matches better there than on the patches' level.
+        # Otherwise the patches' level, 1, is the one selected: the closest, or the finest there is
+        scale > 1 ? (@test costs[1] < costs[2] / 2 && errors[1] < errors[2]) : (@test costs[1] == costs[2])
+    end
 end

@@ -234,3 +234,46 @@ end
     H = ConstantCamera(K)(model.variables...)
     @test maximum(norm(transform(HomographyWarp(H), x) - x) for x in (SVector(30.0, 20.0), SVector(126.0, 20.0), SVector(30.0, 98.0), SVector(126.0, 98.0))) < 1e-3
 end
+
+@testset "selectlevels!" begin
+    im = [128 + 60 * sin(c / 7) * cos(r / 5) + 30 * sin((r + c) / 11) for r in 1:256, c in 1:256]
+    pyramid = ImagePyramid(Image(im, 0.0, 0.0, 1.0; fill = 128)) # 4 levels
+    @test length(pyramid.level) == 4
+    scaling(s) = SMatrix{3, 3}(s, 0.0, 0.0, 0.0, s, 0.0, 3.0, 4.0, 1.0)
+    points = dense_patches(SVector(60, 40, 67, 47), static(6))[1]
+    selected(model) = only(only(values(model.costs))).level
+    for X in (points, [points[:, i] for i in 1:36]), l in 1:3
+        patch = NCCPatch(pyramid.level[l], X; level = l)
+        res = NCCPatchResidual(patch, pyramid)
+        @test res.level == l # Until one is selected
+        model = Model(HomographyWarp{Float64}, typeof(res))
+        addvariable!(model, HomographyWarp())
+        addcost!(model, res)
+        # A warp that doubles the source's pixels' spacing in the target selects one level coarser, and one that halves it one
+        # level finer, if there is one
+        for (scale, offset) in ((1.0, 0), (1.3, 0), (0.75, 0), (2.0, 1), (0.5, -1), (0.6, -1), (4.0, 2), (0.01, -9), (50.0, 9))
+            W = HomographyWarp(scaling(scale))
+            model.variables[1] = W
+            @test selectlevels!(model) === model
+            level = clamp(l + offset, 1, 4)
+            @test selected(model) == level
+            @test copy(computeresidual(only(only(values(model.costs))), W)) ≈ copy(computeresidual(NCCPatchResidual(patch, pyramid.level[level]), W))
+        end
+    end
+
+    # A function of other variables selects by its homography, whatever the patch's warp; other costs are left as they are
+    camera = NoDistortionCamera(150.0, 150.0, 128.0, 128.0)
+    K = calibration(camera)
+    vars = (Pose3D(0.0, 0.0, 0.0, 0.0, 0.0, -0.5), UnitQuaternion(0, 0, 1, -1)) # Twice as close to the plane
+    for warp in (HomographyWarp(), ShiftRotateScaleWarp())
+        res = PlanarPatchResidual{typeof(vars)}(NCCPatch(pyramid.level[1], points; warp), pyramid, ConstantCamera(K), SVector(1, 2))
+        gauge = PlaneDistanceResidual(camera, SVector(128.0, 128.0), 1.0, 2)
+        model = Model(Union{Pose3D{Float64}, UnitQuaternion{Float64}}, Union{typeof(res), typeof(gauge)})
+        foreach(v -> addvariable!(model, v), vars)
+        addcost!(model, res)
+        addcost!(model, gauge)
+        selectlevels!(model)
+        @test only(model.costs[typeof(res)]).ncc.level == 2
+        @test only(model.costs[typeof(gauge)]) === gauge
+    end
+end

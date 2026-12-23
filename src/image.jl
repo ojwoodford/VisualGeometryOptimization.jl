@@ -90,7 +90,19 @@ sample(image::Image, imcoords::SVector{N, SVector{2, T}}) where {N, T <: Real} =
 
 # Downsample the image by a factor of 2
 baseimage(image::Image) = image.iminterpolator.itp.coefs
-halfsize(image::Image) = Image(imresize(baseimage(image), ratio=0.5), halfsize(image.imscale); fill = fillvalue(image))
+halfsize(image::Image) = Image(halfsize(baseimage(image)), halfsize(image.imscale); fill = fillvalue(image))
+# By 2 x 2 averaging, as the ImageScale's halfsize takes it. An odd size is rounded up, the last row or column then averaged
+# with itself. (imresize would instead stretch an odd-sized image to fit, moving its pixels off that scale)
+function halfsize(A::Matrix{T}) where T<:AbstractFloat
+    h, w = size(A)
+    B = Matrix{T}(undef, cld(h, 2), cld(w, 2))
+    @inbounds for c in axes(B, 2), r in axes(B, 1)
+        r1, c1 = 2r - 1, 2c - 1
+        r2, c2 = min(2r, h), min(2c, w)
+        B[r, c] = (A[r1, c1] + A[r2, c1] + A[r1, c2] + A[r2, c2]) / 4
+    end
+    return B
+end
 
 # Structure for storing an image pyramid
 struct ImagePyramid{TI, TS}
@@ -113,3 +125,11 @@ struct ImagePyramid{TI, TS}
     # A pyramid of the given levels, each in the same image coordinates (the vector is not copied)
     ImagePyramid(level::Vector{Image{TI, TS}}) where {TI, TS} = new{TI, TS}(level)
 end
+
+# The pyramid level on which points `spacing` apart, in image coordinates, are closest to one pixel apart (in ratio, so
+# the level changes at a factor of sqrt(2)); `default` if the spacing is zero or not finite
+function nearestlevel(pyramid::ImagePyramid, spacing::Real, default::Integer)
+    0 < spacing < Inf || return Int(default)
+    return argmin(i -> abs(log2(spacing * pyramid.level[i].imscale.scale)), eachindex(pyramid.level))
+end
+nearestlevel(::Image, ::Real, default::Integer) = Int(default) # One image: there is no choice

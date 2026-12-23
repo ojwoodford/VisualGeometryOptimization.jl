@@ -114,6 +114,8 @@ is one patch, without a robust kernel. On the others the patches have the robust
 patches (see `edgelet_patch`), strong and spread out, if the plane image has that many edgelets on that level, otherwise
 overlapping 8 × 8 blocks, 2 pixels apart. The plane is optimized from level `planelevel` down, and the focal length from
 level `focallevel` down; they are constant on the coarser levels, whose few pixels hardly determine them.
+A level's patches are of that level of the plane image. Each is compared with the level of the other image on which its
+samples are closest to one pixel apart, at the start of the level's optimization (see `selectlevels!`).
 The residuals are those of the whole homography on every level, but are differentiated only by its shift, rotation and scale
 (a `ShiftRotateScaleWarp`) on the coarsest level, and by its affine part (an `AffineWarp`) on the next 2, which is faster.
 
@@ -168,6 +170,7 @@ function alignlevel!(variables, patches::Vector{P}, pyramids::Vector, planeimage
         addcost!(model, patchresidual(deepcopy(patch), pyramids[i], SVector(1, planeimage + 1, i + 1, planeindex)))
     end
     planeindex in unfixed && addcost!(model, gauge) # A constant plane is at its distance already
+    selectlevels!(model) # Each residual samples its target where its samples are closest to one pixel apart, given the start
     result = optimize!(model, options; unfixed)
     variables .= model.variables
     return result
