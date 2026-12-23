@@ -161,7 +161,7 @@ function alignlevel!(variables, patches::Vector{P}, pyramids::Vector, planeimage
         # Of a copy: the whole image's patch owns the buffers its residual is evaluated in, and residuals are evaluated in parallel
         addcost!(model, patchresidual(deepcopy(patch), pyramids[i], SVector(1, planeimage + 1, i + 1, planeindex)))
     end
-    addcost!(model, gauge)
+    planeindex in unfixed && addcost!(model, gauge) # A constant plane is at its distance already
     result = optimize!(model, options; unfixed)
     variables .= model.variables
     return result
