@@ -74,6 +74,12 @@ function imageblocks((h, w)::Tuple)
     return [block .+ SVector(x, y) for x in starts(w) for y in starts(h)]
 end
 
+# The whole of an image, but for a border of 10% of its width, as one patch
+function wholeimage((h, w)::Tuple)
+    border = round(Int, 0.1 * w)
+    return stack(SVector{2, Float64}(x, y) for x in 1+border:w-border for y in 1+border:h-border)
+end
+
 # The pyramid of an image, with `nlevels` levels, each half the size of the one before (ImagePyramid's own stops at a
 # smaller side of about 32 pixels)
 function imagepyramid(image::Image, nlevels)
@@ -99,9 +105,10 @@ The start is the plane facing the plane image's camera at `distance`, and every 
 is then coarse to fine, on each level of the images' pyramids of `nlevels` levels, from the coarsest to `finest`, each from
 the result of the one above. The coarsest level must therefore be small enough for the images to nearly match unaligned: 6
 levels reduce 800 × 600 images to 25 × 19. A level's costs are the normalized cross-correlation residuals of patches of the
-plane image, against each other image, with the robust `kernel`; and one `PlaneDistanceResidual`, which puts the plane at
-`distance` from the plane image's camera along the central pixel's ray. The patches are `nedgelets` edgelet patches (see
-`edgelet_patch`), strong and spread out, on the levels where the plane image has that many edgelets, and on the others
+plane image, against each other image; and one `PlaneDistanceResidual`, which puts the plane at `distance` from the plane
+image's camera along the central pixel's ray. On the coarsest level, the whole plane image but a border of 10% of its width
+is one patch, without a robust kernel. On the others the patches have the robust `kernel`, and are `nedgelets` edgelet
+patches (see `edgelet_patch`), strong and spread out, if the plane image has that many edgelets on that level, otherwise
 overlapping 8 × 8 blocks, 2 pixels apart. The focal length is optimized from level `focallevel` down, and constant on the
 coarser levels, whose few pixels hardly determine it.
 
@@ -127,7 +134,8 @@ function alignplanarscene(images::AbstractVector{<:AbstractMatrix}, focal::Real;
     levels = []
     for l in nlevels:-1:finest
         source = pyramids[planeimage].level[l]
-        patches = [NCCPatch(source, pixel2image(source.imscale, X); level = l, kernel, jacobian) for X in levelpatches(baseimage(source), nedgelets)]
+        makepatch(X, kernel) = NCCPatch(source, pixel2image(source.imscale, X); level = l, kernel, jacobian)
+        patches = l == nlevels ? [makepatch(wholeimage(size(source)), NoRobust())] : [makepatch(X, kernel) for X in levelpatches(baseimage(source), nedgelets)]
         unfixed = setdiff(l <= focallevel ? (1:n+2) : (2:n+2), fixed + 1)
         t = @elapsed r = alignlevel!(variables, patches, pyramids, planeimage, distance, options, unfixed)
         push!(levels, (; level = l, npatches = length(patches), iterations = r.niterations, r.startcost, cost = r.bestcost, focal = variables[1].f.val, time = t))
@@ -148,7 +156,8 @@ function alignlevel!(variables, patches::Vector{P}, pyramids::Vector, planeimage
     model = Model(Variable, Union{R, typeof(gauge)})
     foreach(v -> addvariable!(model, v), variables)
     for i in setdiff(eachindex(pyramids), planeimage), patch in patches
-        addcost!(model, patchresidual(patch, pyramids[i], SVector(1, planeimage + 1, i + 1, planeindex)))
+        # Of a copy: the whole image's patch owns the buffers its residual is evaluated in, and residuals are evaluated in parallel
+        addcost!(model, patchresidual(deepcopy(patch), pyramids[i], SVector(1, planeimage + 1, i + 1, planeindex)))
     end
     addcost!(model, gauge)
     result = optimize!(model, options; unfixed)
