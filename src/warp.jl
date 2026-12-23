@@ -19,7 +19,7 @@ end
 # transform's derivatives in x and in y (their lengths, not their elements, so that it doesn't depend on the warp's rotation)
 function samplespacing(warp, x::StaticVector{2})
     J = ForwardDiff.jacobian(p -> transform(warp, p), x)
-    return max(norm(J[:, 1]), norm(J[:, 2]))
+    return sqrt(max(sum(abs2, J[:, 1]), sum(abs2, J[:, 2])))
 end
 
 macro defineprojectivewarp(name, flags)
