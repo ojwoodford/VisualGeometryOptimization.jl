@@ -126,6 +126,8 @@ end
 calibration(c) = SMatrix{3, 3}(c.fx.val, 0, 0, 0, c.fy.val, 0, c.c[1], c.c[2], 1)
 planemotion(pose, plane) = plane.v[4] * pose.rot.m - pose.trans.v * plane.v[SOneTo(3)]'
 twocameras(source, target, pose, plane) = calibration(target) * planemotion(pose, plane) / calibration(source)
+# A shift, rotation and scale, whatever the pose
+similarity(pose) = SMatrix{3, 3}(pose.rot.m[1, 1], pose.rot.m[2, 1], 0, -pose.rot.m[2, 1], pose.rot.m[1, 1], 0, pose.trans.v[1], pose.trans.v[2], 1 + pose.trans.v[3])
 struct ConstantCamera
     K::SMatrix{3, 3, Float64, 9}
 end
@@ -199,6 +201,22 @@ end
             @test Jd ≈ Js
         end
     end
+
+    # The patch's warp type reduces the Jacobian to the first parameters of the homography's update, but not the residual
+    H = twocameras(vars...)
+    D = VisualGeometryOptimization.homographyjacobian(static(15), twocameras, inv(H), vars, static(8))
+    for warp in (TranslationWarp(), ShiftRotateScaleWarp(), AffineWarp()), X in (points, [points[:, i] for i in 1:36])
+        full, reduced = (PlanarPatchResidual{typeof(vars)}(NCCPatch(source, X; warp = w), source, twocameras, 1:4) for w in (HomographyWarp(), warp))
+        n = dynamic(nvars(warp))
+        J8 = copy(computeresjac(static(1), full.ncc, HomographyWarp(H))[2])
+        r, J = computeresjac(static(15), reduced, vars...)
+        @test r ≈ computeresidual(full, vars...)
+        @test J ≈ J8[:, 1:n] * D[1:n, :]
+        X === points && @test allocations(computeresjac, static(15), reduced, vars...) == 0
+    end
+    # and is exact if the homography is always of that type
+    full, reduced = (PlanarPatchResidual{Tuple{Pose3D{Float64}}}(NCCPatch(source, points; warp), source, similarity, SVector(1)) for warp in (HomographyWarp(), ShiftRotateScaleWarp()))
+    @test computeresjac(static(1), reduced, pose)[2] ≈ computeresjac(static(1), full, pose)[2]
 
     # The number of indices must be the number of variables
     @test_throws DimensionMismatch PlanarPatchResidual{Tuple{Pose3D{Float64}, UnitQuaternion{Float64}}}(patch, source, ConstantCamera(K), SVector(1))

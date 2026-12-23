@@ -76,6 +76,7 @@ macro defineprojectivewarp(name, flags)
         end
         $name() = $name(SMatrix{3, 3, Float64, 9}(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0))
         nvars(::$name) = static($ndims)
+        castwarp(::$name, mat) = $name(mat) # Another matrix as a warp of the same type
         function update(var::$name, updatevec, start=1)
             # The update's matrix, given in column-major order: its (i, j) element is dij
             return $name(var.mat * SMatrix{3, 3, eltype(updatevec), 9}($d11, $d21, $d31,
@@ -90,7 +91,9 @@ end
 @defineprojectivewarp(HomographyWarp, 255)
 
 # The inverse of HomographyWarp's update, to first order: the update vector of a matrix G near the identity, up to scale.
-# The update's matrices are I + M with M traceless
+# The update's matrices are I + M with M traceless. The other warps' updates are the first elements of it, so the first N
+# are the update of the warp with N parameters, without the part of G that the warp doesn't have
+homographyupdate(G::StaticMatrix{3, 3}, ::StaticInt{N}) where N = homographyupdate(G)[SOneTo(N)]
 function homographyupdate(G::StaticMatrix{3, 3})
     M = G - I * (tr(G) / 3)
     return SVector(M[1, 3], M[2, 3], (M[2, 1] - M[1, 2]) / 2, (M[1, 1] + M[2, 2]) / 2, (M[1, 1] - M[2, 2]) / 2,

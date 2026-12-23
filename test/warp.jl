@@ -27,8 +27,16 @@ transformallocations(H, x) = (transform(H, x); @allocated transform(H, x))
         @test update(A, [0.0; v[1:n]], 2).mat ≈ A.mat * reshape(expected[n], 3, 3)
     end
 
+    H33 = SMatrix{3, 3}(1.1, 0.2, 0.001, -0.1, 0.9, 0.002, 5.0, -3.0, 1.0)
     # homographyupdate inverts the homography's update, exactly, at any scale of a matrix whose trace is kept
     @test VisualGeometryOptimization.homographyupdate(update(HomographyWarp(), v).mat) ≈ v
+
+    # and with a number of parameters, the update of the warp that has them
+    for W in (TranslationWarp, ShiftRotateScaleWarp, AffineWarp, HomographyWarp)
+        n = nvars(W())
+        @test VisualGeometryOptimization.homographyupdate(update(W(), v[1:dynamic(n)]).mat, n) ≈ v[1:dynamic(n)]
+        @test VisualGeometryOptimization.castwarp(W(), H33) === W(H33)
+    end
 
     # Test transform function, against the definition, for points as columns, homogeneous columns and single points
     H = update(warp, [0.4, 0.1, 0.2, 0.01, 0.02, 0.03, -0.01, 0.04, 0.05, 0.7], 2)
