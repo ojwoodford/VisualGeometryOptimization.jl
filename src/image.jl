@@ -8,8 +8,8 @@ end
 ImageScale(xoff::T, yoff::T, scale::T) where T = ImageScale(SVector(xoff, yoff), scale)
 ImageScale(offset::SVector{2, T}) where T = ImageScale(offset, offset[1])
 
-# The scale of an image halved by 2 x 2 averaging: with 1-based pixel centres, the fine pixel coordinate p maps to the
-# coarse one p / 2 + 1 / 4
+# The scale of an image halved, each of whose pixels is centred on the 2 x 2 it covers: with 1-based pixel centres, the
+# fine pixel coordinate p maps to the coarse one p / 2 + 1 / 4
 halfsize(imscale::ImageScale{T}) where T = ImageScale(imscale.offset .* T(0.5) .+ T(0.25), imscale.scale * T(0.5))
 
 # Pixel to scale-invariant image coordinate conversion
@@ -91,18 +91,27 @@ sample(image::Image, imcoords::SVector{N, SVector{2, T}}) where {N, T <: Real} =
 # Downsample the image by a factor of 2
 baseimage(image::Image) = image.iminterpolator.itp.coefs
 halfsize(image::Image) = Image(halfsize(baseimage(image)), halfsize(image.imscale); fill = fillvalue(image))
-# By 2 x 2 averaging, as the ImageScale's halfsize takes it. An odd size is rounded up, the last row or column then averaged
-# with itself. (imresize would instead stretch an odd-sized image to fit, moving its pixels off that scale)
+# By the filter [1 3 3 1] / 8 along each dimension, centred between the two pixels that a halved one covers, as the
+# ImageScale's halfsize takes it. Beyond the border the edge pixels are repeated; an odd size is rounded up.
+# (imresize would instead stretch an odd-sized image to fit, moving its pixels off that scale)
 function halfsize(A::Matrix{T}) where T<:AbstractFloat
     h, w = size(A)
     B = Matrix{T}(undef, cld(h, 2), cld(w, 2))
-    @inbounds for c in axes(B, 2), r in axes(B, 1)
-        r1, c1 = 2r - 1, 2c - 1
-        r2, c2 = min(2r, h), min(2c, w)
-        B[r, c] = (A[r1, c1] + A[r2, c1] + A[r1, c2] + A[r2, c2]) / 4
+    column = Vector{T}(undef, h) # A column filtered across the columns, then down the rows
+    @inbounds for c in axes(B, 2)
+        c1, c2, c3, c4 = halfsizetaps(c, w)
+        @simd for r in 1:h
+            column[r] = halfsizefilter(A[r, c1], A[r, c2], A[r, c3], A[r, c4])
+        end
+        for r in axes(B, 1)
+            r1, r2, r3, r4 = halfsizetaps(r, h)
+            B[r, c] = halfsizefilter(column[r1], column[r2], column[r3], column[r4])
+        end
     end
     return B
 end
+halfsizetaps(i, n) = (max(2i - 2, 1), 2i - 1, min(2i, n), min(2i + 1, n))
+halfsizefilter(a, b, c, d) = ((a + d) + 3 * (b + c)) / 8
 
 # Structure for storing an image pyramid
 struct ImagePyramid{TI, TS}

@@ -55,7 +55,7 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
         @test sample(image, SVector(3.0, 2.0)) == 128
     end
     @test baseimage(Image(RGB{N0f8}.([RGB(1, 1, 1) RGB(0, 0, 0); RGB(0, 0, 0) RGB(1, 1, 1)]), 0.0, 0.0, 1.0)) ≈ [1.0 0.0; 0.0 1.0]
-    # The pyramid's scaling matches 2 x 2 averaging: a point samples the same at every level of a bilinear image
+    # The pyramid's scaling matches its filter: a point samples the same at every level of a bilinear image
     im = [3.0 + 0.5 * c - 0.25 * r + 0.01 * r * c for r in 1:64, c in 1:96]
     impyr = ImagePyramid(Image(im, 2.0, -1.0, 1.5))
     @test length(impyr.level) == 2
@@ -64,17 +64,23 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
     end
     @test image2pixel(halfsize(ImageScale(2.0, -1.0, 1.5)), SVector(10.0, 20.0)) ≈ image2pixel(ImageScale(2.0, -1.0, 1.5), SVector(10.0, 20.0)) ./ 2 .+ 0.25
 
-    # and it does for odd sizes too, whose last row or column is averaged with itself
+    # and it does for odd sizes too, away from the borders, where the edge pixels are repeated
     for (h, w) in ((75, 101), (64, 37), (19, 25))
         ramp = Image([3.0 + 0.5 * c - 0.25 * r for r in 1:h, c in 1:w], 2.0, -1.0, 1.5)
         half = halfsize(ramp)
         @test size(half) == (cld(h, 2), cld(w, 2))
-        for p in (SVector(3.2, 4.1), SVector(w / 2, h / 2), SVector(w - 2.0, h - 2.0))
+        for p in (SVector(5.2, 6.1), SVector(w / 2, h / 2), SVector(w - 4.0, h - 4.0))
             x = pixel2image(ramp.imscale, p)
             @test sample(half, x) ≈ sample(ramp, x)
         end
     end
-    @test baseimage(halfsize(Image([1.0 2.0 5.0; 3.0 4.0 7.0; 9.0 11.0 13.0], 0.0, 0.0, 1.0))) == [2.5 6.0; 10.0 13.0]
+    # The filter is [1 3 3 1] / 8 along each dimension, and repeats the edge pixels
+    impulse(r, c, h, w) = (A = zeros(h, w); A[r, c] = 64; baseimage(halfsize(Image(A, 0.0, 0.0, 1.0))))
+    @test impulse(4, 5, 8, 8) == [0 0 0 0; 0 3 9 0; 0 1 3 0; 0 0 0 0]
+    @test impulse(1, 1, 4, 4) == [16 0; 0 0]
+    @test impulse(5, 5, 5, 5) == [0 0 0; 0 1 7; 0 7 49]
+    @test all(==(7), baseimage(halfsize(Image(fill(7.0, 5, 8), 0.0, 0.0, 1.0))))
+    @test halfsize(fill(3f0, 1, 1)) == fill(3f0, 1, 1)
 
     # The level on which points are closest to one pixel apart
     impyr = ImagePyramid(Image(rand(128, 128), 0.0, 0.0, 2.0)) # Levels of 2, 1 and 0.5 pixels per unit
