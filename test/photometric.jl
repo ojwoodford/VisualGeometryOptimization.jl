@@ -112,6 +112,21 @@ allocations(f::F, args::Vararg{Any, N}) where {F, N} = (f(args...); @allocated f
         @test maximum(c -> norm(transform(model.variables[1], c) - (c + t)), corners) < 0.05
     end
 
+    # SSD differs only in the normalization: its residual is the difference of the samples, whatever the Jacobian strategy
+    for X in (dense_patches(region, static(6))[11], dense_patches(region)), jacobian in (ForwardJacobian(), InverseJacobian(), ESMJacobian())
+        res = NCCPatchResidual(source, X, target, 1; jacobian, cost = SSDCost())
+        points = X isa StaticMatrix ? [X[:, i] for i in axes(X, 2)] : X
+        r = [sample(target, transform(W, x)) - sample(source, x) for x in points]
+        @test computeresidual(res, W) ≈ r
+        J(img, V) = ForwardDiff.jacobian(d -> [sample(img, transform(update(V, d), x)) for x in points], zeros(8))
+        Jfwd, Jsrc = J(target, W), J(source, HomographyWarp())
+        r_, J_ = computeresjac(static(1), res, W)
+        @test r_ ≈ r
+        @test J_ ≈ (jacobian isa ForwardJacobian ? Jfwd : jacobian isa InverseJacobian ? Jsrc : (Jfwd + Jsrc) / 2)
+        @test allocations(computeresidual, res, W) == 0
+        @test allocations(computeresjac, static(1), res, W) == 0
+    end
+
     # Another warp type: the variable's type and the Jacobian's width follow it
     res = NCCPatchResidual(source, dense_patches(region, static(4))[5], source, 2; warp = AffineWarp())
     @test VisualGeometryOptimization.costvariables(res, [HomographyWarp(), AffineWarp()]) == (AffineWarp(),)
@@ -218,6 +233,11 @@ end
     full, reduced = (PlanarPatchResidual{Tuple{Pose3D{Float64}}}(NCCPatch(source, points; warp), source, similarity, SVector(1)) for warp in (HomographyWarp(), ShiftRotateScaleWarp()))
     @test computeresjac(static(1), reduced, pose)[2] ≈ computeresjac(static(1), full, pose)[2]
 
+    # With the SSD cost: the difference of the samples, at the homography
+    ssd = PlanarPatchResidual{typeof(vars)}(NCCPatch(source, points; cost = SSDCost()), source, twocameras, 1:4)
+    @test computeresidual(ssd, vars...) ≈ [sample(source, transform(HomographyWarp(H), points[:, i])) - sample(source, points[:, i]) for i in 1:36]
+    @test computeresjac(static(15), ssd, vars...)[2] ≈ copy(computeresjac(static(1), ssd.ncc, HomographyWarp(H))[2]) * D
+
     # The number of indices must be the number of variables
     @test_throws DimensionMismatch PlanarPatchResidual{Tuple{Pose3D{Float64}, UnitQuaternion{Float64}}}(patch, source, ConstantCamera(K), SVector(1))
 
@@ -273,7 +293,7 @@ end
         addcost!(model, res)
         addcost!(model, gauge)
         selectlevels!(model)
-        @test only(model.costs[typeof(res)]).ncc.level == 2
+        @test only(model.costs[typeof(res)]).ncc.level == 2 # Twice the scale
         @test only(model.costs[typeof(gauge)]) === gauge
     end
 end

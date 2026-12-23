@@ -18,6 +18,10 @@ using VisualGeometryOptimization, OptimizationVariableInterface, StaticArrays, S
     @test cornererror(start) > 4
     spyramid, tpyramid = ImagePyramid(source), ImagePyramid(target) # Two levels each
 
+    # SSD, from the same start
+    for jacobian in (ForwardJacobian(), ESMJacobian()), patches in (dense_patches(region, static(6)), dense_patches(region))
+        @test cornererror(align(source, target, patches, start; jacobian, cost = SSDCost())[1]) < 0.05
+    end
     for normalize in (false, true), jacobian in (ForwardJacobian(), InverseJacobian(), ESMJacobian()), patches in (dense_patches(region, static(6)), dense_patches(region))
         alignment = PatchAlignment(source, patches; jacobian, normalize)
         warp, result = align!(alignment, tpyramid, start)

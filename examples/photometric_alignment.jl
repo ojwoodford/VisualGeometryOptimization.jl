@@ -18,34 +18,7 @@ Pkg.instantiate()
 
 using VisualGeometryOptimization, VisualGeometryDatasets, NLLSModel, SecondOrderOptimization
 using StaticArrays, Static, Random, LinearAlgebra, FileIO, ImageCore, Plots
-using ForwardDiff: ForwardDiff
-using OptimizationVariableInterface: nvars, update
 import GR
-import NLLSModel: ndeps, nres, varindices, vartypes, computeresidual, computeresjac, robustkernel
-
-######## The SSD cost ########
-
-# VGO's photometric residual is NCC (NCCPatchResidual). The SSD residual is the target's samples at the warped points
-# minus the source's samples there, unnormalized; its Jacobian, with respect to the warp's update, is by ForwardDiff.
-struct SSDPatchResidual{W, N, M, I, K} <: NLLSModel.AbstractResidual
-    points::SMatrix{2, N, Float64, M} # Source points (x, y)
-    source::SVector{N, Float64}       # Source samples
-    target::I                         # Target image
-    kernel::K                         # Robust kernel
-end
-SSDPatchResidual(source::Image, points::StaticMatrix{2, N}, target::Image; warp = HomographyWarp(), kernel = NoRobust()) where N =
-    SSDPatchResidual{typeof(warp), N, 2N, typeof(target), typeof(kernel)}(SMatrix{2, N, Float64}(points), samplepatch(source, points), target, kernel)
-samplepatch(image::Image, X::StaticMatrix{2, N}) where N = SVector(ntuple(i -> sample(image, X[:, i]), Val(N)))
-
-ndeps(::SSDPatchResidual) = static(1)
-nres(::SSDPatchResidual{W, N}) where {W, N} = static(N)
-varindices(::SSDPatchResidual) = SVector(1)
-vartypes(::Type{<:SSDPatchResidual{W}}) where W = Tuple{W}
-robustkernel(res::SSDPatchResidual) = res.kernel
-Base.eltype(::SSDPatchResidual) = Float64
-computeresidual(res::SSDPatchResidual, warp) = samplepatch(res.target, transform(warp, res.points)) - res.source
-computeresjac(::StaticInt, res::SSDPatchResidual, warp) =
-    computeresidual(res, warp), ForwardDiff.jacobian(δ -> computeresidual(res, update(warp, δ)), zeros(SVector{dynamic(nvars(warp)), Float64}))
 
 ######## The patches in a region ########
 
@@ -131,9 +104,10 @@ coarse levels with no patches are skipped. Each level is optimized by SecondOrde
 `OptimizationOptions`); the default is the dogleg with the stopping options of VGO's `PatchAlignment`. Samples
 outside an image are 128, as the tracker's.
 
-- `cost`: `:ncc` (normalized cross-correlation, VGO's `NCCPatchResidual` with the given `jacobian`, invariant to an
-  affine change of intensity in each patch) or `:ssd` (the sum of squared differences of intensities; forward
-  Jacobian).
+- `cost`: `:ncc` (normalized cross-correlation, invariant to an affine change of intensity in each patch) or `:ssd` (the
+  sum of squared differences of intensities): VGO's `NCCCost` or `SSDCost`. They differ only in the normalization of the
+  patches.
+- `jacobian`: the Jacobian of the patches' residuals, VGO's `ForwardJacobian()`, `InverseJacobian()` or `ESMJacobian()`.
 - `kernel`: the robustifier applied to each patch's squared residual norm, an NLLSModel kernel such as
   `NoRobust()`, `HuberKernel(c)`, `GemanMcclureKernel(c)` or `GemanMcclure2oKernel(c)`. For NCC a patch's squared norm
   is between 0 and 4; for SSD it is in squared intensity units summed over the patch's points.
@@ -149,8 +123,8 @@ resampled on one grid and overlaid, the source green and the target (at the curr
 and bias normalized (zero mean, unit standard deviation), updated with the corners. Where the regions match, the
 overlay is gray.
 
-NCC levels are optimized by VGO's `PatchAlignment` and `align!`, whose solve is precompiled for each level's warp type
-(with 6 × 6 blocks or edgelets, the ESM or forward Jacobian and no kernel), so a first run compiles little. SSD, other
+The levels are optimized by VGO's `PatchAlignment` and `align!`, whose solve is precompiled for each level's warp type
+(with NCC, 6 × 6 blocks or edgelets, the ESM or forward Jacobian and no kernel), so a first run compiles little. SSD, other
 kernels and other block sizes are compiled on first use.
 
 Returns a named tuple: `warp`, the optimized `HomographyWarp` (scaled so that `warp.mat[3, 3] == 1`); `start`, the
@@ -164,6 +138,8 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
                      options::OptimizationOptions = TRACKEROPTIONS, display::Bool = true)
     size(sourcecorners) == size(targetcorners) == (2, 4) || throw(DimensionMismatch("the corners must be 2 × 4 matrices"))
     cost in (:ncc, :ssd) || throw(ArgumentError("cost must be :ncc or :ssd"))
+    # Hidden from inference, so that only the solve of the cost used is compiled
+    patchcost = Base.inferencebarrier(cost === :ssd ? SSDCost() : NCCCost())
     features in (:blocks, :edgelets) || throw(ArgumentError("features must be :blocks or :edgelets"))
     Cs = Matrix{Float64}(sourcecorners)
     Ct = Matrix{Float64}(targetcorners)
@@ -246,7 +222,7 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
         isempty(patches[l]) && continue
         W = LEVELWARPS[l]
         display && Base.inferencebarrier(figure)(l, warps[end])
-        r = alignlevel(W(warps[end].mat), spyr, tpyr, l, patches[l], cost, kernel, jacobian, options)
+        r = alignlevel(W(warps[end].mat), spyr, tpyr, l, patches[l], patchcost, kernel, jacobian, options)
         push!(warps, HomographyWarp(r.warp.mat))
         display && Base.inferencebarrier(draw)(l, warps[end])
         push!(levels, (; level = l, warptype = W, npatches = length(patches[l]), r.iterations, r.startcost, r.cost))
@@ -255,21 +231,11 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
     return (; warp = HomographyWarp(H / H[3, 3]), start, levels, warps, figure = fig[])
 end
 
-# Optimize a warp on one level: NCC by VGO's PatchAlignment (precompiled), SSD by a model of the residuals above. A
-# function barrier: the residuals' type depends on the level's warp and patches. The SSD solve is called through an
-# inference barrier, so that it is compiled only when used: inferred with the NCC one, it took about 18 s of the first run
-function alignlevel(warp::W, source::ImagePyramid, target::ImagePyramid, level::Int, patches::Vector, cost::Symbol, kernel, jacobian, options) where W
-    cost === :ssd && return Base.inferencebarrier(alignssd)(warp, source.level[level], target.level[level], patches, kernel, options)
-    warp, r = align!(PatchAlignment(source.level[level], patches; level, warp, kernel, jacobian, options), target, warp)
+# Optimize a warp on one level, by VGO's PatchAlignment. A function barrier: the residuals' type depends on the level's warp
+# and patches, and on the cost
+function alignlevel(warp, source::ImagePyramid, target::ImagePyramid, level::Int, patches::Vector, cost, kernel, jacobian, options)
+    warp, r = align!(PatchAlignment(source.level[level], patches; level, warp, cost, kernel, jacobian, options), target, warp)
     return (; warp, iterations = r.niterations, r.startcost, cost = r.bestcost)
-end
-function alignssd(warp::W, source::Image, target::Image, patches::Vector, kernel, options) where W
-    residuals = [SSDPatchResidual(source, P, target; warp, kernel) for P in patches]
-    model = Model(W, eltype(residuals))
-    addvariable!(model, warp)
-    foreach(r -> addcost!(model, r), residuals)
-    result = optimize!(model, options; numthreads = static(1))
-    return (; warp = model.variables[1], iterations = result.niterations, startcost = result.startcost, cost = result.bestcost)
 end
 
 ######## The graffiti2 example ########

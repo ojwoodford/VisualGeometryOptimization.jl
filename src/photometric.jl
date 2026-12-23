@@ -1,5 +1,5 @@
-# Photometric residuals: a patch of points in a source image, warped into a target image, sampled there, normalized
-# and compared with the source's normalized samples
+# Photometric residuals: a patch of points in a source image, warped into a target image, sampled there, and compared with
+# the source's samples; for normalized cross-correlation, both are normalized first
 
 # The tag of the duals with which the residual's Jacobian is computed
 struct NCCTag end
@@ -54,9 +54,28 @@ struct ESMJacobian <: AbstractJacobianStrategy end
 @doc (@doc ForwardJacobian) ESMJacobian
 
 """
-    NCCPatch(source::Image, points, varind = 1; level = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian = ForwardJacobian())
+    NCCCost()
+    SSDCost()
 
-A patch for a normalized cross-correlation (NCC) residual: everything about it that depends only on the source image,
+The photometric cost of an [`NCCPatch`](@ref), which differ only in the normalization of its source and target samples:
+- `NCCCost()`: normalized cross-correlation. The patch's samples are normalized to zero mean and unit norm (FastNorm's
+  `mean0norm1!!`), so the cost is invariant to an affine change of intensity.
+- `SSDCost()`: the sum of squared differences of the samples as they are. The residual, and so the scale of a robust kernel,
+  is in the images' intensity units.
+"""
+abstract type AbstractPhotometricCost end
+struct NCCCost <: AbstractPhotometricCost end
+struct SSDCost <: AbstractPhotometricCost end
+@doc (@doc NCCCost) SSDCost
+
+# A patch's samples, normalized for the cost (in place, if they are mutable)
+@inline normalizesamples!!(::NCCCost, samples) = mean0norm1!!(samples)
+@inline normalizesamples!!(::SSDCost, samples) = samples
+
+"""
+    NCCPatch(source::Image, points, varind = 1; level = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian = ForwardJacobian(), cost = NCCCost())
+
+A patch for a photometric residual, normalized cross-correlation (NCC) by default: everything about it that depends only on the source image,
 built once and used against any number of target images (with [`NCCPatchResidual`](@ref) or [`align!`](@ref)).
 
 `level` is the pyramid level of the patch: `source` is the source image at that level, and a residual of the patch
@@ -65,7 +84,8 @@ samples that level of a target pyramid, unless [`selectlevels!`](@ref) chooses a
 `points` are the patch's points in the source image, `(x, y)` as [`sample`](@ref): a `2 × N` `SMatrix` (a static
 residual length, for small patches, such as those of [`edgelet_patch`](@ref) or the blocks of [`dense_patches`](@ref))
 or a vector of `N` `SVector{2}`s (a run-time length, for a large patch such as a whole region). The source is sampled there once,
-when the patch is built, and normalized to zero mean and unit norm (FastNorm's `mean0norm1!!`).
+when the patch is built, and normalized for `cost`: to zero mean and unit norm for [`NCCCost`](@ref), or not at all for
+[`SSDCost`](@ref).
 
 `varind` is the index of the warp variable in the model, `warp` gives its type, and `kernel` is the robust kernel.
 `jacobian` chooses the Jacobian ([`ForwardJacobian`](@ref), [`InverseJacobian`](@ref) or [`ESMJacobian`](@ref)); the
@@ -74,9 +94,9 @@ inverse and ESM ones store the source's Jacobian here.
 A dynamic patch owns the buffers its residual is evaluated into, so residuals of the same dynamic patch must not be
 evaluated concurrently.
 """
-struct NCCPatch{C<:AbstractJacobianStrategy, W, P, V, K, J, B}
+struct NCCPatch{C<:AbstractJacobianStrategy, W, P, V, K, J, B, N<:AbstractPhotometricCost}
     points::P   # Source points: a static 2 x N matrix, or a Vector of SVectors (a dynamic patch)
-    source::V   # Normalized source samples
+    source::V   # Source samples, normalized for the cost
     level::Int  # The pyramid level of the source
     centre::SVector{2, Float64} # The mean of the points
     pixelsize::Float64          # The size of the source's pixels, in image coordinates
@@ -84,51 +104,53 @@ struct NCCPatch{C<:AbstractJacobianStrategy, W, P, V, K, J, B}
     kernel::K   # Robust kernel
     jinverse::J # The source's Jacobian at the identity (inverse and ESM), or nothing
     buffers::B  # Buffers for a dynamic patch (nothing for a static one)
+    cost::N     # The photometric cost: how the source and target samples are normalized
 end
-function NCCPatch(source::Image, points::StaticMatrix{2, N}, varind::Integer = 1; level::Integer = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian::AbstractJacobianStrategy = ForwardJacobian()) where N
+function NCCPatch(source::Image, points::StaticMatrix{2, N}, varind::Integer = 1; level::Integer = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian::AbstractJacobianStrategy = ForwardJacobian(), cost::AbstractPhotometricCost = NCCCost()) where N
     X = SMatrix{2, N, Float64}(points)
-    t = mean0norm1!!(warpsample(source, update(identitywarp(warp), warpseeds(Float64, nvars(warp))), X))
+    t = normalizesamples!!(cost, warpsample(source, update(identitywarp(warp), warpseeds(Float64, nvars(warp))), X))
     values, Jinv = forwardresjac(t, zeros(SVector{N, Float64}))
     Jinv = storedjacobian(jacobian, Jinv)
-    return NCCPatch{typeof(jacobian), typeof(warp), typeof(X), typeof(values), typeof(kernel), typeof(Jinv), Nothing}(X, values, level, SVector{2, Float64}(sum(X; dims = 2)) / N, source.imscale.invscale, varind, kernel, Jinv, nothing)
+    return NCCPatch{typeof(jacobian), typeof(warp), typeof(X), typeof(values), typeof(kernel), typeof(Jinv), Nothing, typeof(cost)}(X, values, level, SVector{2, Float64}(sum(X; dims = 2)) / N, source.imscale.invscale, varind, kernel, Jinv, nothing, cost)
 end
-function NCCPatch(source::Image, points::AbstractVector{<:StaticVector{2}}, varind::Integer = 1; level::Integer = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian::AbstractJacobianStrategy = ForwardJacobian())
+function NCCPatch(source::Image, points::AbstractVector{<:StaticVector{2}}, varind::Integer = 1; level::Integer = 1, warp = HomographyWarp(), kernel = NoRobust(), jacobian::AbstractJacobianStrategy = ForwardJacobian(), cost::AbstractPhotometricCost = NCCCost())
     X = Vector{SVector{2, Float64}}(points)
     N = length(X)
     K = dynamic(nvars(warp))
     buffers = (duals = Vector{ForwardDiff.Dual{NCCTag, Float64, K}}(undef, N), res = Vector{Float64}(undef, N), jac = Matrix{Float64}(undef, N, K))
-    # The source's samples, normalized, and their Jacobian at the identity warp
-    t = mean0norm1!!(sampleat!(buffers.duals, source, update(identitywarp(warp), warpseeds(Float64, nvars(warp))), X))
+    # The source's samples, normalized for the cost, and their Jacobian at the identity warp
+    t = normalizesamples!!(cost, sampleat!(buffers.duals, source, update(identitywarp(warp), warpseeds(Float64, nvars(warp))), X))
     values = ForwardDiff.value.(t)
     Jinv = storedjacobian(jacobian, [ForwardDiff.partials(t[i], j) for i in 1:N, j in 1:K])
-    return NCCPatch{typeof(jacobian), typeof(warp), typeof(X), typeof(values), typeof(kernel), typeof(Jinv), typeof(buffers)}(X, values, level, sum(X) / N, source.imscale.invscale, varind, kernel, Jinv, buffers)
+    return NCCPatch{typeof(jacobian), typeof(warp), typeof(X), typeof(values), typeof(kernel), typeof(Jinv), typeof(buffers), typeof(cost)}(X, values, level, sum(X) / N, source.imscale.invscale, varind, kernel, Jinv, buffers, cost)
 end
 
 """
     NCCPatchResidual(patch::NCCPatch, target::Union{ImagePyramid, Image}, level = patch.level)
-    NCCPatchResidual(source::Image, points, target, varind; level, warp, kernel, jacobian)
+    NCCPatchResidual(source::Image, points, target, varind; level, warp, kernel, jacobian, cost)
 
-A normalized cross-correlation (NCC) residual of one patch against a target image, an NLLSModel `AbstractResidual` of
+A photometric residual of one patch against a target image, an NLLSModel `AbstractResidual`: normalized cross-correlation
+(NCC), or the sum of squared differences (SSD), as the patch's `cost`. It is a function of
 one variable, the warp from source to target image coordinates, `model.variables[patch.varind]`. It holds only the
 [`NCCPatch`](@ref) and the target, so making one for another target is cheap and copies no data; the second form builds
 the patch too (see [`NCCPatch`](@ref) for the keywords). The target is a pyramid, of which the residual samples `level`,
 by default the patch's own (see [`selectlevels!`](@ref) to choose it by the warp's scale), or an `Image`, sampled whatever
 the level.
 
-The residual at a warp `W` is the target (at the residual's level) sampled at `W`'s transform of the patch's points, normalized as the source,
-minus the normalized source. Its Jacobian (as the patch's `jacobian` chooses) is with respect to the warp's update `δ`
+The residual at a warp `W` is the target (at the residual's level) sampled at `W`'s transform of the patch's points, normalized as the source
+(for SSD, neither is), minus the source. Its Jacobian (as the patch's `jacobian` chooses) is with respect to the warp's update `δ`
 (right composition, `W · G(δ)`, as the warp's `update`), at `δ = 0`, computed by forward-mode automatic differentiation
 through the sampling and the normalization. The cost is `0.5 · ρ(‖r‖²)` with `ρ` the patch's robust kernel
 (NLLSModel's, for example `GemanMcclureKernel(0.5)`).
 
-A constant patch (a flat area, or one sampled wholly out of bounds of the target) normalizes to zero, with a zero
+For NCC, a constant patch (a flat area, or one sampled wholly out of bounds of the target) normalizes to zero, with a zero
 Jacobian: FastNorm's noise floor.
 
 A dynamic patch's residual and Jacobian are written into the patch's buffers, so the arrays `computeresidual` and
 `computeresjac` return are overwritten by the next evaluation of a residual of that patch; copy them to keep them.
 """
-struct NCCPatchResidual{C, W, P, V, I, K, J, B} <: AbstractResidual
-    patch::NCCPatch{C, W, P, V, K, J, B}
+struct NCCPatchResidual{C, W, P, V, I, K, J, B, N} <: AbstractResidual
+    patch::NCCPatch{C, W, P, V, K, J, B, N}
     target::I  # Target pyramid or image
     level::Int # The level of the target pyramid sampled
 end
@@ -158,8 +180,8 @@ vartypes(::Type{<:NCCPatchResidual{C, W}}) where {C, W} = Tuple{W}
 robustkernel(res::NCCPatchResidual) = res.patch.kernel
 Base.eltype(::NCCPatchResidual) = Float64
 
-# The normalized target samples at a warp (of any element type, duals included)
-normalizedtarget(res::StaticNCCPatchResidual, warp) = mean0norm1!!(sampleat(targetimage(res), transform(warp, res.patch.points)))
+# The target samples, normalized for the cost, at a warp (of any element type, duals included)
+normalizedtarget(res::StaticNCCPatchResidual, warp) = normalizesamples!!(res.patch.cost, sampleat(targetimage(res), transform(warp, res.patch.points)))
 
 # The residual
 computeresidual(res::StaticNCCPatchResidual, warp) = normalizedtarget(res, warp) - res.patch.source
@@ -168,7 +190,7 @@ function computeresidual(res::DynamicNCCPatchResidual, warp)
     T = eltype(warp.mat)
     p = res.patch
     r = T === Float64 ? p.buffers.res : Vector{T}(undef, length(p.source))
-    r = mean0norm1!!(sampleat!(r, targetimage(res), warp, p.points))
+    r = normalizesamples!!(p.cost, sampleat!(r, targetimage(res), warp, p.points))
     r .-= p.source
     return r
 end
@@ -180,7 +202,7 @@ function computeresjac(::StaticInt, res::StaticNCCPatchResidual{ESMJacobian}, wa
     r, J = forwardresjac(res, warp)
     return r, (J + res.patch.jinverse) * 0.5
 end
-forwardresjac(res::StaticNCCPatchResidual, warp) = forwardresjac(mean0norm1!!(warpsample(targetimage(res), update(warp, warpseeds(Float64, nvars(warp))), res.patch.points)), res.patch.source)
+forwardresjac(res::StaticNCCPatchResidual, warp) = forwardresjac(normalizesamples!!(res.patch.cost, warpsample(targetimage(res), update(warp, warpseeds(Float64, nvars(warp))), res.patch.points)), res.patch.source)
 @generated function forwardresjac(t::SVector{N, ForwardDiff.Dual{NCCTag, T, K}}, source::SVector{N}) where {N, T, K}
     r = Expr(:tuple, [:(ForwardDiff.value(t[$i]) - source[$i]) for i in 1:N]...)
     J = Expr(:tuple, [:(ForwardDiff.partials(t[$i], $j)) for i in 1:N, j in 1:K]...)
@@ -198,7 +220,7 @@ function computeresjac(::StaticInt, res::DynamicNCCPatchResidual{ESMJacobian}, w
 end
 function forwardresjac!(res::DynamicNCCPatchResidual, warp)
     p = res.patch
-    t = mean0norm1!!(sampleat!(p.buffers.duals, targetimage(res), update(warp, warpseeds(Float64, nvars(warp))), p.points))
+    t = normalizesamples!!(p.cost, sampleat!(p.buffers.duals, targetimage(res), update(warp, warpseeds(Float64, nvars(warp))), p.points))
     r, J = p.buffers.res, p.buffers.jac
     @inbounds for i in eachindex(t)
         r[i] = ForwardDiff.value(t[i]) - p.source[i]
@@ -212,7 +234,7 @@ end
 """
     PlanarPatchResidual{VT}(patch::NCCPatch, target::Union{ImagePyramid, Image}, homography, varind)
 
-A normalized cross-correlation (NCC) residual of one patch against a target image, as [`NCCPatchResidual`](@ref), but a
+A photometric residual of one patch against a target image, NCC or SSD as [`NCCPatchResidual`](@ref), but a
 function of any variables that determine the homography from source to target image coordinates: camera poses and a
 plane, for example, and the cameras' intrinsic parameters.
 
