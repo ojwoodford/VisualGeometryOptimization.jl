@@ -107,7 +107,7 @@ the result of the one above. The coarsest level must therefore be small enough f
 levels reduce 800 × 600 images to 25 × 19. A level's costs are the normalized cross-correlation residuals of patches of the
 plane image, against each other image; and one `PlaneDistanceResidual`, which puts the plane at `distance` from the plane
 image's camera along the central pixel's ray. On the coarsest level, the whole plane image but a border of 10% of its width
-is one patch, without a robust kernel. On the others the patches have the robust `kernel`, and are `nedgelets` edgelet
+is one patch, without a robust kernel, and the plane is constant: one patch hardly determines it. On the others the patches have the robust `kernel`, and are `nedgelets` edgelet
 patches (see `edgelet_patch`), strong and spread out, if the plane image has that many edgelets on that level, otherwise
 overlapping 8 × 8 blocks, 2 pixels apart. The focal length is optimized from level `focallevel` down, and constant on the
 coarser levels, whose few pixels hardly determine it.
@@ -136,7 +136,9 @@ function alignplanarscene(images::AbstractVector{<:AbstractMatrix}, focal::Real;
         source = pyramids[planeimage].level[l]
         makepatch(X, kernel) = NCCPatch(source, pixel2image(source.imscale, X); level = l, kernel, jacobian)
         patches = l == nlevels ? [makepatch(wholeimage(size(source)), NoRobust())] : [makepatch(X, kernel) for X in levelpatches(baseimage(source), nedgelets)]
-        unfixed = setdiff(l <= focallevel ? (1:n+2) : (2:n+2), fixed + 1)
+        unfixed = setdiff(2:n+1, fixed + 1) # The poses
+        l < nlevels && push!(unfixed, n + 2) # The plane
+        l <= focallevel && pushfirst!(unfixed, 1) # The camera
         t = @elapsed r = alignlevel!(variables, patches, pyramids, planeimage, distance, options, unfixed)
         push!(levels, (; level = l, npatches = length(patches), iterations = r.niterations, r.startcost, cost = r.bestcost, focal = variables[1].f.val, time = t))
     end
@@ -204,7 +206,7 @@ Align the 4 images of one scene of VisualGeometryDatasets' graffiti2 dataset (do
 `scene` says.
 
 Every scene but 7 aligns, whichever the two images. In scene 7, image 1 is both shifted (by about 170 pixels) and rotated (by
-about 15 degrees) relative to images 3 and 4, and is aligned only with `planeimage = 2`.
+about 15 degrees) relative to images 3 and 4. No choice aligns all its images: with `planeimage` 3 or 4, only image 1 fails.
 
 The images are from an iPhone 6s, reduced to 800 × 600, and the dataset doesn't give the camera's calibration. `focal` is
 the start of the focal length, in pixels, which is optimized, one for all the images. The phone's nominal focal length (29
