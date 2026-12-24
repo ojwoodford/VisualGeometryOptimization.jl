@@ -30,15 +30,16 @@ ImageScale(halfimsz::StaticVector{2}) = ImageScale(halfimsz, halfimsz[1])
 halfsize(imscale::ImageScale{T}) where T = ImageScale(imscale.offset .* T(0.5) .+ T(0.25), imscale.scale * T(0.5))
 
 """
-    image2pixel(imscale::ImageScale, x)
+    image2pixel(imscale::Union{ImageScale, Image}, x)
 
-Convert image coordinates to pixel coordinates: `x .* scale .+ offset`. `x` is a point `(x, y)`, a `2 × N` matrix of
+Convert image coordinates to pixel coordinates: `x .* scale .+ offset`, by an
+[`ImageScale`](@ref) or that of an [`Image`](@ref). `x` is a point `(x, y)`, a `2 × N` matrix of
 points, or a vector of points (`SVector`s). [`pixel2image`](@ref) is the inverse.
 """
 image2pixel(imscale::ImageScale, x) = x .* imscale.scale .+ imscale.offset
 """
-    pixel2image(imscale::ImageScale, x)
-    x, W = pixel2image(imscale::ImageScale, x, W)
+    pixel2image(imscale::Union{ImageScale, Image}, x)
+    x, W = pixel2image(imscale::Union{ImageScale, Image}, x, W)
 
 Convert pixel coordinates to image coordinates, the inverse of [`image2pixel`](@ref): `x` is a point `(x, y)`, a `2 × N` matrix
 of points, or a vector of points (`SVector`s). Given also a weight matrix `W`, which multiplies errors in pixels, of a
@@ -80,13 +81,18 @@ image (beyond the outer pixel centres) is `fill`, as are its derivatives zero.
 struct Image{TI<:AbstractInterpolation, TS}
     iminterpolator::TI
     imscale::ImageScale{TS}
-    Image(iminterpolator::TI, imscale::ImageScale{TS}) where {TI <: AbstractInterpolation, TS} = new{TI, TS}(iminterpolator, imscale)
+    Image{TI, TS}(iminterpolator, imscale) where {TI <: AbstractInterpolation, TS} = new{TI, TS}(iminterpolator, imscale)
 end
+# An image of an interpolator, as is
+interpolatedimage(iminterpolator::TI, imscale::ImageScale{TS}) where {TI, TS} = Image{TI, TS}(iminterpolator, imscale)
 function Image(im::AbstractMatrix, imscale::ImageScale{TS}; fill::Real = 0) where TS
     A = floatimage(im)
-    return Image(extrapolate(interpolate(A, BSpline(Linear())), convert(eltype(A), fill)), imscale)
+    return interpolatedimage(extrapolate(interpolate(A, BSpline(Linear())), convert(eltype(A), fill)), imscale)
 end
 Image(im::AbstractMatrix, xoff, yoff, scale; fill::Real = 0) = Image(im, ImageScale(xoff, yoff, scale); fill)
+image2pixel(image::Image, x) = image2pixel(image.imscale, x)
+pixel2image(image::Image, x) = pixel2image(image.imscale, x)
+pixel2image(image::Image, x, W) = pixel2image(image.imscale, x, W)
 Base.size(im::Image) = Base.size(im.iminterpolator)
 
 # Conversion of an image to a plain float matrix, done once when an Image is built
@@ -181,7 +187,7 @@ Base.keys(pyramid::ImagePyramid) = Base.OneTo(length(pyramid))
 Base.iterate(pyramid::ImagePyramid, state...) = iterate(pyramid.level, state...)
 
 # An image whose coordinates are x' with x = s x' + c: the same pixels, with the scale composed
-rescaled(image::Image, s, c) = Image(image.iminterpolator, ImageScale(image2pixel(image.imscale, c), s * image.imscale.scale))
+rescaled(image::Image, s, c) = interpolatedimage(image.iminterpolator, ImageScale(image2pixel(image.imscale, c), s * image.imscale.scale))
 
 # A pyramid seen in the coordinates x' with x = s x' + c, sharing its levels. The pyramid can be replaced, by another of its type
 mutable struct RescaledPyramid{P <: ImagePyramid}

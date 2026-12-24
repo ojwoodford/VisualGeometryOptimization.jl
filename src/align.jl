@@ -89,7 +89,7 @@ transformpoints(T, p::AbstractVector) = [T[SOneTo(2), SOneTo(2)] * x + T[SOneTo(
 
 Optimize the warp of `alignment` against the `target` pyramid from the start `warp`, from source to target image
 coordinates. Return the final warp, the best found, and SecondOrderOptimization's `OptimizationResult` (`startcost`,
-`bestcost`, `niterations`, `termination`, timings and counts).
+`bestcost`, `niterations`, `termination`, timings and counts), whose fields are documented, and versioned, there.
 
 The start must be of the alignment's kind of warp. The final warp is too, in `Float64`, and its matrix is scaled so that
 `warp.mat[3, 3] == 1`.

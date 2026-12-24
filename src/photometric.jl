@@ -70,7 +70,8 @@ abstract type AbstractPhotometricMetric end
 
 The metric of a [`PhotometricPatch`](@ref) for normalized cross-correlation: the patch's source and target samples are
 each normalized to zero mean and unit norm (FastNorm's `mean0norm1!!`) before they are subtracted, so the residual is
-invariant to an affine change of intensity. The other metric is [`SSDMetric`](@ref).
+invariant to an affine change of intensity. The other metric is [`SSDMetric`](@ref); there is no
+interface for adding more.
 """
 struct NCCMetric <: AbstractPhotometricMetric end
 
@@ -216,6 +217,8 @@ The residual at a warp `W` is the target sampled at `W`'s transform of the patch
 neither is), minus the source. The cost is `0.5 · ρ(‖r‖²)` with `ρ` the patch's robust kernel (NLLSModel's, for example
 `GemanMcclureKernel(0.5)`). For NCC, a constant patch (a flat area, or one sampled wholly out of bounds of the target)
 normalizes to zero, with a zero Jacobian: FastNorm's noise floor.
+
+The residual and its Jacobian are computed in `Float64`, whatever the images' element type.
 
 If the target is a pyramid, the residual samples one level of it: the one whose pixels are closest in size to the
 source's, until [`selectlevels!`](@ref) chooses one by the warp's scale. The two images' coordinates must therefore have

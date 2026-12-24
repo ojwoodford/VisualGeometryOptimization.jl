@@ -91,6 +91,7 @@ macro defineprojectivewarp(name, flags)
         Base.@__doc__ struct $name{T} <: AbstractProjectiveWarp
             mat::SMatrix{3, 3, T, 9}
         end
+        $name(mat::AbstractMatrix) = $name(SMatrix{3, 3}(mat))
         $name() = $name(SMatrix{3, 3, Float64, 9}(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0))
         nvars(::$name) = static($ndims)
         castwarp(::$name, mat) = $name(mat) # Another matrix as a warp of the same type
@@ -104,7 +105,7 @@ macro defineprojectivewarp(name, flags)
 end
 """
     TranslationWarp()
-    TranslationWarp(mat::SMatrix{3, 3})
+    TranslationWarp(mat::AbstractMatrix)
 
 A warp of 2D points by a `3 × 3` matrix, `mat` (the identity, by default), as an optimization variable whose updates are
 translations: 2 parameters. [`transform`](@ref) applies it to points.
@@ -116,7 +117,7 @@ The type limits the update, not the matrix: an update multiplies `mat` on the ri
 
 """
     ShiftRotateScaleWarp()
-    ShiftRotateScaleWarp(mat::SMatrix{3, 3})
+    ShiftRotateScaleWarp(mat::AbstractMatrix)
 
 A warp of 2D points by a `3 × 3` matrix, `mat` (the identity, by default), as an optimization variable whose updates are
 translations, rotations and scales (similarities): 4 parameters. [`transform`](@ref) applies it to points.
@@ -129,7 +130,7 @@ and scales (similarities).
 
 """
     AffineWarp()
-    AffineWarp(mat::SMatrix{3, 3})
+    AffineWarp(mat::AbstractMatrix)
 
 A warp of 2D points by a `3 × 3` matrix, `mat` (the identity, by default), as an optimization variable whose updates are
 affine transforms: 6 parameters. [`transform`](@ref) applies it to points.
@@ -141,7 +142,7 @@ The type limits the update, not the matrix: an update multiplies `mat` on the ri
 
 """
     HomographyWarp()
-    HomographyWarp(mat::SMatrix{3, 3})
+    HomographyWarp(mat::AbstractMatrix)
 
 A warp of 2D points by a `3 × 3` matrix, `mat` (the identity, by default), as an optimization variable whose updates are
 homographies: 8 parameters. [`transform`](@ref) applies it to points.

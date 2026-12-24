@@ -1,7 +1,4 @@
-using TestImages, Images, GLMakie, VisualGeometryOptimization, StaticArrays, TensorOperations
-
-const edgelet = SMatrix{2, 16, Float64, 32}([0.0 0.0 0.0 0.5 -0.5 -1.0 0.0 1.0 1.0 0.0 -1.0 -0.5 0.5 0.0 0.0 0.0;
-                                             6.0 4.0 2.5 1.5 1.5 0.5 0.5 0.5 -0.5 -0.5 -0.5 -1.5 -1.5 -2.5 -4.0 -6.0])
+using TestImages, Images, GLMakie, VisualGeometryOptimization
 
 function render_points_lines(axes, points, colors=:blue; marker=:circle, markersize=6, linestyle=:solid, linewidth=1, colormap=:viridis)
     sz = (size(points)..., 1, 1, 1)
@@ -39,15 +36,10 @@ end
 function visualize_edgelets(im)
     # Compute the edgelet points
     im = Gray.(im)
-    X, rot, gradmag = extractedgelets(im)
-    X, rot = stack(X), stack(rot) # 2 × N matrices
+    X, dir, gradmag = extractedgelets(im)
 
-    # Transform the edgelets
-    rot = rot ./ maximum(abs, rot, dims=1)
-    rot = reshape(rot[SVector(2, 1, 1, 2),:], (2, 2, :))
-    rot[1,1,:] .= -rot[1,1,:]
-    X = repeat(reshape(X, 2, 1, :), outer=(1, 16, 1))
-    @tensor points[j,k,i] := rot[i,l,k] * edgelet[l,j] + X[i,j,k]
+    # The points of each edgelet's patch, as a 16 × N × 2 array
+    points = permutedims(stack(edgeletpatch.(X, dir)), (2, 3, 1))
 
     # Display the image and points
     fig = Figure()

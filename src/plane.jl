@@ -20,6 +20,7 @@ struct PlaneDistanceResidual{T<:Real} <: AbstractResidual
     ray::SVector{3, T} # Unit vector from the camera's centre through the image point
     distance::T        # The distance wanted
     varind::Int        # Index of the plane variable
+    PlaneDistanceResidual{T}(ray, distance, varind) where T<:Real = new{T}(ray, distance, varind)
 end
 function PlaneDistanceResidual(camera, point::StaticVector{2}, distance::Real, varind::Integer = 1)
     ray = normalize(push(image2ideal(camera, SVector(point)), 1))

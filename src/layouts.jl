@@ -10,6 +10,9 @@ const EDGELET_OFFSETS = SMatrix{2, 16, Float64, 32}(0, 6, 0, 4, 0, 2.5, 0.5, 1.5
 # DSO's 8-pixel pattern, offsets from the integer-floored position
 const DSO_OFFSETS = SMatrix{2, 8, Float64, 16}(0.5, 0.5, 0.5, -1.5, -0.5, -0.5, -1.5, 0.5, -0.5, 1.5, 0.5, 2.5, 1.5, 1.5, 2.5, 0.5)
 
+# A rectangular region, (x1, y1, x2, y2)
+const Region = Union{AbstractVector{<:Integer}, NTuple{4, Integer}}
+
 # The sample positions along one side of a region: the pixel corners inside its pixels x1 to x2 - 1
 function regionsamples(x1::Integer, x2::Integer)
     x2 - x1 >= 2 || throw(ArgumentError("a region must be at least 2 pixels wide"))
@@ -22,7 +25,7 @@ end
 The points at which to sample a rectangular region of an image, as a `Vector{SVector{2, Float64}}`: one patch, for global NCC.
 [`regionblocks`](@ref) splits the same points into small patches.
 
-`region = (x1, y1, x2, y2)` is a vector of integers: the top left and bottom right corners, as VisualGeometryDatasets'
+`region = (x1, y1, x2, y2)` is a vector or tuple of integers: the top left and bottom right corners, as VisualGeometryDatasets'
 image-align regions. The points are the pixel corners inside the region's pixels, columns `x1` to `x2 - 1` and rows `y1` to
 `y2 - 1`. That is the grid
 
@@ -30,7 +33,7 @@ image-align regions. The points are the pixel corners inside the region's pixels
 
 so a 49 × 49-pixel region (`x2 - x1 = 49`) holds a 48 × 48 grid. `y` varies fastest, then `x`.
 """
-function regionpoints(region::AbstractVector{<:Integer})
+function regionpoints(region::Region)
     xs = regionsamples(region[1], region[3])
     ys = regionsamples(region[2], region[4])
     return [SVector{2, Float64}(x, y) for x in xs for y in ys]
@@ -43,7 +46,7 @@ The points of [`regionpoints`](@ref)`(region)`, split into blocks of `n × n`: a
 `SMatrix`. `n` must divide the number of points on each side. Within a block `y` varies fastest, then `x`; the blocks are
 ordered likewise, down the columns of blocks first.
 """
-function regionblocks(region::AbstractVector{<:Integer}, ::StaticInt{B}) where B
+function regionblocks(region::Region, ::StaticInt{B}) where B
     xs = regionsamples(region[1], region[3])
     ys = regionsamples(region[2], region[4])
     (length(xs) % B == 0 && length(ys) % B == 0) || throw(ArgumentError("the block length $B does not divide the grid of $(length(xs)) × $(length(ys)) points"))

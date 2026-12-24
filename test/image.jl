@@ -124,6 +124,11 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
     imscale = ImageScale(2.0, -1.0, 1.5)
     @test image2pixel(imscale, points) == [image2pixel(imscale, x) for x in points]
     @test pixel2image(imscale, image2pixel(imscale, points)) ≈ points
+    # and those of an image are its scale's
+    image = Image(rand(4, 4), imscale)
+    @test image2pixel(image, points) == image2pixel(imscale, points)
+    @test pixel2image(image, points[1]) == pixel2image(imscale, points[1])
+    @test pixel2image(image, points[1], [1.0 0; 0 1]) == pixel2image(imscale, points[1], [1.0 0; 0 1])
 
     # The pyramid keeps the fill value
     @test sample(VisualGeometryOptimization.halfsize(Image(rand(8, 8), 0.0, 0.0, 1.0; fill = -100)), SVector(0.0, 1.0)) == -100.0

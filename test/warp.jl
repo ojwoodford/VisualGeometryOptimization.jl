@@ -27,6 +27,9 @@ transformallocations(H, x) = (transform(H, x); @allocated transform(H, x))
         @test update(A, [0.0; v[1:n]], 2).mat ≈ A.mat * reshape(expected[n], 3, 3)
     end
 
+    @test HomographyWarp([1.0 2 3; 4 5 6; 7 8 9]) === HomographyWarp(SMatrix{3, 3}(1.0, 4, 7, 2, 5, 8, 3, 6, 9))
+    @test_throws DimensionMismatch AffineWarp(rand(2, 3))
+
     H33 = SMatrix{3, 3}(1.1, 0.2, 0.001, -0.1, 0.9, 0.002, 5.0, -3.0, 1.0)
     # homographyupdate inverts the homography's update, exactly, at any scale of a matrix whose trace is kept
     @test VisualGeometryOptimization.homographyupdate(update(HomographyWarp(), v).mat) ≈ v

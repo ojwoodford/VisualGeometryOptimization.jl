@@ -28,6 +28,8 @@ const EDGELET_OFFSETS = VisualGeometryOptimization.EDGELET_OFFSETS
     end
     @test regionblocks(SVector(1, 1, 6, 6), static(2))[2] == [1.5 1.5 2.5 2.5; 3.5 4.5 3.5 4.5] # The block below the first
     @test_throws ArgumentError regionblocks(region, static(5))
+    @test regionpoints(Tuple(region)) == X
+    @test regionblocks(Tuple(region), static(6)) == regionblocks(region, static(6))
     @test_throws ArgumentError regionpoints(SVector(1, 1, 2, 5))
 
     # Edgelets: the offsets rotated to the gradient direction and scaled so a unit step is a pixel in x or y
