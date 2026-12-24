@@ -2,7 +2,7 @@
 # little. Every type here is one a user gets from the package's own constructors or VisualGeometryDatasets' loaders:
 # - Images and pyramids, from Float64, Gray and RGB matrices; sampling; edgelets and their ordering; the sample layouts.
 # - Patch alignment for each warp type of the coarse-to-fine tracker (translation, similarity, affine, homography), with
-#   6 × 6 dense blocks and 16-point edgelets, no robust kernel, the ESM and forward Jacobians; and one whole-region
+#   6 × 6 dense blocks and 16-point edgelets, no robust kernel, the ESM, forward and inverse Jacobians; and one whole-region
 #   (run-time-sized) patch. Robust kernels compile on first use.
 # - Bundle adjustment of a BAL dataset (Schur elimination, variable projection and joint), and essential matrix
 #   refinement of a two-view pair, with their AUCs.
@@ -73,6 +73,8 @@ end
             a = PatchAlignment(source, blocks; warp = W(), jacobian = ESMJacobian(), options)
             align!(a, tpyramid, W())
             a = PatchAlignment(source, blocks; warp = W(), options) # ForwardJacobian, the default
+            align!(a, tpyramid, W())
+            a = PatchAlignment(source, blocks; warp = W(), jacobian = InverseJacobian(), options) # a constant Hessian: a solve of its own
             align!(a, tpyramid, W())
             align!(PatchAlignment(source, edgelets; warp = W(), jacobian = ESMJacobian(), options), tpyramid, W())
         end
