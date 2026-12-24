@@ -69,7 +69,7 @@ end
 
         # Patch alignment
         options = OptimizationOptions(; iterator = :dogleg, maxiters = 2, reldcost = 1e-4, dstep = 1e-6, maxstall = 3)
-        for W in (TranslationWarp, ShiftRotateScaleWarp, AffineWarp, HomographyWarp)
+        for W in (TranslationWarp, SimilarityWarp, AffineWarp, HomographyWarp)
             a = PatchAlignment(source, blocks; warp = W(), jacobian = ESMJacobian(), options)
             align!(a, tpyramid, W())
             a = PatchAlignment(source, blocks; warp = W(), options) # ForwardJacobian, the default

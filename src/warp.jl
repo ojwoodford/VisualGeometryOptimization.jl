@@ -3,7 +3,7 @@ abstract type AbstractProjectiveWarp end
 """
     transform(warp, x)
 
-Apply a warp ([`HomographyWarp`](@ref), [`AffineWarp`](@ref), [`ShiftRotateScaleWarp`](@ref) or [`TranslationWarp`](@ref)) to
+Apply a warp ([`HomographyWarp`](@ref), [`AffineWarp`](@ref), [`SimilarityWarp`](@ref) or [`TranslationWarp`](@ref)) to
 2D points. `x` is a point (an `SVector{2}`), a `2 × N` static matrix of points, a vector of points, or a `3 × N` static
 matrix of points in homogeneous coordinates (`[x; y; w]`, not 3D points), which gives a `2 × N` one.
 """
@@ -116,8 +116,8 @@ The type limits the update, not the matrix: an update multiplies `mat` on the ri
 @defineprojectivewarp(TranslationWarp, 3)
 
 """
-    ShiftRotateScaleWarp()
-    ShiftRotateScaleWarp(mat::AbstractMatrix)
+    SimilarityWarp()
+    SimilarityWarp(mat::AbstractMatrix)
 
 A warp of 2D points by a `3 × 3` matrix, `mat` (the identity, by default), as an optimization variable whose updates are
 translations, rotations and scales (similarities): 4 parameters. [`transform`](@ref) applies it to points.
@@ -126,7 +126,7 @@ The type limits the update, not the matrix: an update multiplies `mat` on the ri
 is accepted and kept. So a warp can start from a homography, for example, and be optimized only by translations, rotations
 and scales (similarities).
 """
-@defineprojectivewarp(ShiftRotateScaleWarp, 15)
+@defineprojectivewarp(SimilarityWarp, 15)
 
 """
     AffineWarp()

@@ -224,7 +224,7 @@ end
     # The patch's warp type reduces the Jacobian to the first parameters of the homography's update, but not the residual
     H = twocameras(vars...)
     D = VisualGeometryOptimization.homographyjacobian(static(15), twocameras, inv(H), vars, static(8))
-    for warp in (TranslationWarp(), ShiftRotateScaleWarp(), AffineWarp()), X in (points, [points[:, i] for i in 1:36])
+    for warp in (TranslationWarp(), SimilarityWarp(), AffineWarp()), X in (points, [points[:, i] for i in 1:36])
         full, reduced = (PhotometricResidual{typeof(vars)}(PhotometricPatch(source, X; warp = w), source, twocameras, 1:4) for w in (HomographyWarp(), warp))
         n = dynamic(nvars(warp))
         J8 = copy(computeresjac(static(1), PhotometricResidual(full.patch, source), HomographyWarp(H))[2])
@@ -234,7 +234,7 @@ end
         X === points && @test allocations(computeresjac, static(15), reduced, vars...) == 0
     end
     # and is exact if the homography is always of that type
-    full, reduced = (PhotometricResidual{Tuple{Pose3D{Float64}}}(PhotometricPatch(source, points; warp), source, similarity, SVector(1)) for warp in (HomographyWarp(), ShiftRotateScaleWarp()))
+    full, reduced = (PhotometricResidual{Tuple{Pose3D{Float64}}}(PhotometricPatch(source, points; warp), source, similarity, SVector(1)) for warp in (HomographyWarp(), SimilarityWarp()))
     @test computeresjac(static(1), reduced, pose)[2] ≈ computeresjac(static(1), full, pose)[2]
 
     # With the SSD cost: the difference of the samples, at the homography
@@ -290,7 +290,7 @@ end
     camera = NoDistortionCamera(150.0, 150.0, 128.0, 128.0)
     K = calibration(camera)
     vars = (Pose3D(0.0, 0.0, 0.0, 0.0, 0.0, -0.5), UnitQuaternion(0, 0, 1, -1)) # Twice as close to the plane
-    for warp in (HomographyWarp(), ShiftRotateScaleWarp())
+    for warp in (HomographyWarp(), SimilarityWarp())
         res = PhotometricResidual{typeof(vars)}(PhotometricPatch(pyramid[1], points; warp), pyramid, ConstantCamera(K), SVector(1, 2))
         gauge = PlaneDistanceResidual(camera, SVector(128.0, 128.0), 1.0, 2)
         model = Model(Union{Pose3D{Float64}, UnitQuaternion{Float64}}, Union{typeof(res), typeof(gauge)})

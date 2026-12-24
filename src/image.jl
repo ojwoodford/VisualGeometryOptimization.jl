@@ -128,14 +128,14 @@ end
 sample(image::Image, points::AbstractVector{<:StaticVector{2}}) = map(p -> sample(image, p), points)
 
 """
-    baseimage(image::Image)
+    pixelmatrix(image::Image)
 
 The matrix of pixels of an [`Image`](@ref), as it was converted: a `Matrix` of floats, indexed `[row, column]`. It is the
 image's own, not a copy.
 """
-baseimage(image::Image) = image.iminterpolator.itp.coefs
+pixelmatrix(image::Image) = image.iminterpolator.itp.coefs
 # Downsample the image by a factor of 2
-halfsize(image::Image) = Image(halfsize(baseimage(image)), halfsize(image.imscale); fill = fillvalue(image))
+halfsize(image::Image) = Image(halfsize(pixelmatrix(image)), halfsize(image.imscale); fill = fillvalue(image))
 # By the filter [1 3 3 1] / 8 along each dimension, centred between the two pixels that a halved one covers, as the
 # ImageScale's halfsize takes it. Beyond the border the edge pixels are repeated; an odd size is rounded up.
 # (imresize would instead stretch an odd-sized image to fit, moving its pixels off that scale)

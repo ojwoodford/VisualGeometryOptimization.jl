@@ -81,7 +81,7 @@ function wholeimage((h, w)::Tuple)
 end
 
 # The warp that the residuals are differentiated by, on the i-th level from the coarsest
-levelwarp(i) = i == 1 ? ShiftRotateScaleWarp() : i <= 3 ? AffineWarp() : HomographyWarp()
+levelwarp(i) = i == 1 ? SimilarityWarp() : i <= 3 ? AffineWarp() : HomographyWarp()
 
 """
     result = alignplanarscene(images, focal; fixed = 1, planeimage = fixed, distance = 1.0,
@@ -109,7 +109,7 @@ level `focallevel` down; they are constant on the coarser levels, whose few pixe
 A level's patches are of that level of the plane image. Each is compared with the level of the other image on which its
 samples are closest to one pixel apart, at the start of the level's optimization (see `selectlevels!`).
 The residuals are those of the whole homography on every level, but are differentiated only by its shift, rotation and scale
-(a `ShiftRotateScaleWarp`) on the coarsest level, and by its affine part (an `AffineWarp`) on the next 2, which is faster.
+(a `SimilarityWarp`) on the coarsest level, and by its affine part (an `AffineWarp`) on the next 2, which is faster.
 
 The images determine the focal length only as far as their homographies depart from those of any other: poorly, if the
 cameras' motions between them are small or nearly parallel to a plane that they face.
@@ -135,7 +135,7 @@ function alignplanarscene(images::AbstractVector{<:AbstractMatrix}, focal::Real;
         source = pyramids[planeimage][l]
         warp = levelwarp(nlevels - l + 1)
         makepatch(X, kernel) = PhotometricPatch(source, pixel2image(source.imscale, X); warp, kernel, jacobian)
-        patches = l == nlevels ? [makepatch(wholeimage(size(source)), NoRobust())] : [makepatch(X, kernel) for X in levelpatches(baseimage(source), nedgelets)]
+        patches = l == nlevels ? [makepatch(wholeimage(size(source)), NoRobust())] : [makepatch(X, kernel) for X in levelpatches(pixelmatrix(source), nedgelets)]
         unfixed = setdiff(2:n+1, fixed + 1) # The poses
         l <= planelevel && push!(unfixed, n + 2) # The plane
         l <= focallevel && pushfirst!(unfixed, 1) # The camera
@@ -178,7 +178,7 @@ end
 
 # The plane image (green) overlaid with another resampled into its frame by a homography (magenta): gray where they match
 function overlay(planeimage::Image, other::Image, warp::HomographyWarp)
-    im = baseimage(planeimage)
+    im = pixelmatrix(planeimage)
     o = stretch([sample(other, transform(warp, pixel2image(planeimage.imscale, SVector{2, Float64}(x, y)))) for y in axes(im, 1), x in axes(im, 2)])
     return RGB.(o, stretch(im), o)
 end
@@ -193,7 +193,7 @@ function overlayfigure(images, planeimage, result)
     warp(i) = HomographyWarp(planehomography(result.camera, result.poses[planeimage], result.poses[i], result.plane))
     panels = vcat([panel(i, HomographyWarp(), "Image $i, unaligned") for i in others],
                   [panel(i, warp(i), "Image $i, optimized") for i in others])
-    h, w = size(baseimage(ims[planeimage]))
+    h, w = size(pixelmatrix(ims[planeimage]))
     return plot(panels...; layout = (2, length(others)), size = (420 * length(others), 680),
                 plot_title = "Image $planeimage green, others magenta, level $level ($w × $h)", plot_titlefontsize = 12)
 end

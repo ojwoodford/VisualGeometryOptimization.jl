@@ -82,7 +82,7 @@ grayplot(image; kwargs...) = plot(Gray.(clamp.(image ./ 255, 0, 1)); legend = fa
                                   xlims = (0.5, size(image, 2) + 0.5), ylims = (0.5, size(image, 1) + 0.5), kwargs...)
 
 # The warp optimized at each pyramid level, finest first, as the LSNCC paper's video tracker
-const LEVELWARPS = (HomographyWarp, HomographyWarp, AffineWarp, ShiftRotateScaleWarp, TranslationWarp)
+const LEVELWARPS = (HomographyWarp, HomographyWarp, AffineWarp, SimilarityWarp, TranslationWarp)
 # The optimizer options of each level, by default: those of VGO's PatchAlignment
 const TRACKEROPTIONS = OptimizationOptions(; iterator = :dogleg, maxiters = 100, reldcost = 1e-4, dstep = 1e-6, maxstall = 3)
 
@@ -153,7 +153,7 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
     patches = map(1:nlevels) do l
         scale = spyramid[l].imscale
         Cl = reduce(hcat, (image2pixel(scale, SVector(Cs[1, i], Cs[2, i])) for i in 1:4))
-        image = baseimage(spyramid[l])
+        image = pixelmatrix(spyramid[l])
         P = levelpatches(image, Cl, features, blocksize, nedgelets)
         P = filter(Q -> all(1 .<= Q .<= SVector(size(image, 2), size(image, 1))), P)
         return [pixel2image(scale, Q) for Q in P]
@@ -190,11 +190,11 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
         return RGB.(t, sourcegrid[], t)
     end
     function figure(l, warp)
-        ps = grayplot(baseimage(spyramid[l]); title = "Source, level $l: $(length(patches[l])) patches")
+        ps = grayplot(pixelmatrix(spyramid[l]); title = "Source, level $l: $(length(patches[l])) patches")
         X = topixels(l, reduce(hcat, patches[l]))
         scatter!(ps, X[1, :], X[2, :]; markersize = 1, markerstrokewidth = 0, color = :yellow)
         plot!(ps, boundary(topixels(l, Cs))...; color = :cyan, linewidth = 2)
-        pt = grayplot(baseimage(tpyramid[l]); title = "Target, level $l: $(nameof(LEVELWARPS[l]))")
+        pt = grayplot(pixelmatrix(tpyramid[l]); title = "Target, level $l: $(nameof(LEVELWARPS[l]))")
         plot!(pt, boundary(topixels(l, Ct))...; color = :red, linestyle = :dash, linewidth = 1.5)
         plot!(pt, boundary(topixels(l, mapcorners(warp, Cs)))...; color = :lime, linewidth = 2)
         grid[] = regiongrid(l)

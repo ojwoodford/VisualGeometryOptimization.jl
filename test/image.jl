@@ -37,7 +37,7 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
     impyr = ImagePyramid(base; nlevels = 7)
     @test size.(impyr) == [(100, 150), (50, 75), (25, 38), (13, 19), (7, 10), (4, 5), (2, 3)]
     @test impyr[1] === base
-    @test all(l -> baseimage(impyr[l]) == baseimage(VisualGeometryOptimization.halfsize(impyr[l-1])) && impyr[l].imscale == VisualGeometryOptimization.halfsize(impyr[l-1].imscale), 2:7)
+    @test all(l -> pixelmatrix(impyr[l]) == pixelmatrix(VisualGeometryOptimization.halfsize(impyr[l-1])) && impyr[l].imscale == VisualGeometryOptimization.halfsize(impyr[l-1].imscale), 2:7)
     @test length(ImagePyramid(base; nlevels = 1)) == 1
     @test collect(impyr) == [impyr[l] for l in eachindex(impyr)] && impyr[end] === impyr[7] && first(impyr) === base
     @test eltype(impyr) == typeof(base) && collect(impyr) isa Vector{typeof(base)}
@@ -48,7 +48,7 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
     # Test sampling from the image: points are (x, y), x the column, pixel centres at integers
     impyr = ImagePyramid(Image(testimage("cameraman.tif"), 0.0, 0.0, 1.0))
     x = SVector(205.0, 267.0)
-    @test sample(impyr[1], x) == baseimage(impyr[1])[267, 205]
+    @test sample(impyr[1], x) == pixelmatrix(impyr[1])[267, 205]
 
     # An asymmetric image: the value is 10 * row + column
     im = [10.0 * r + c for r in 1:4, c in 1:6]
@@ -71,11 +71,11 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
     imu8 = UInt8[10 20; 30 255]
     for (input, value) in ((imu8, 255.0), (N0f8.(imu8 ./ 255), 1.0), (Gray.(N0f8.(imu8 ./ 255)), 1.0), (Float32.(imu8), 255f0))
         image = Image(input, 0.0, 0.0, 1.0; fill = 128)
-        @test baseimage(image) isa Matrix{typeof(value)}
+        @test pixelmatrix(image) isa Matrix{typeof(value)}
         @test sample(image, SVector(2.0, 2.0)) == value
         @test sample(image, SVector(3.0, 2.0)) == 128
     end
-    @test baseimage(Image(RGB{N0f8}.([RGB(1, 1, 1) RGB(0, 0, 0); RGB(0, 0, 0) RGB(1, 1, 1)]), 0.0, 0.0, 1.0)) ≈ [1.0 0.0; 0.0 1.0]
+    @test pixelmatrix(Image(RGB{N0f8}.([RGB(1, 1, 1) RGB(0, 0, 0); RGB(0, 0, 0) RGB(1, 1, 1)]), 0.0, 0.0, 1.0)) ≈ [1.0 0.0; 0.0 1.0]
     # The pyramid's scaling matches its filter: a point samples the same at every level of a bilinear image
     im = [3.0 + 0.5 * c - 0.25 * r + 0.01 * r * c for r in 1:64, c in 1:96]
     impyr = ImagePyramid(Image(im, 2.0, -1.0, 1.5))
@@ -96,11 +96,11 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
         end
     end
     # The filter is [1 3 3 1] / 8 along each dimension, and repeats the edge pixels
-    impulse(r, c, h, w) = (A = zeros(h, w); A[r, c] = 64; baseimage(VisualGeometryOptimization.halfsize(Image(A, 0.0, 0.0, 1.0))))
+    impulse(r, c, h, w) = (A = zeros(h, w); A[r, c] = 64; pixelmatrix(VisualGeometryOptimization.halfsize(Image(A, 0.0, 0.0, 1.0))))
     @test impulse(4, 5, 8, 8) == [0 0 0 0; 0 3 9 0; 0 1 3 0; 0 0 0 0]
     @test impulse(1, 1, 4, 4) == [16 0; 0 0]
     @test impulse(5, 5, 5, 5) == [0 0 0; 0 1 7; 0 7 49]
-    @test all(==(7), baseimage(VisualGeometryOptimization.halfsize(Image(fill(7.0, 5, 8), 0.0, 0.0, 1.0))))
+    @test all(==(7), pixelmatrix(VisualGeometryOptimization.halfsize(Image(fill(7.0, 5, 8), 0.0, 0.0, 1.0))))
     @test VisualGeometryOptimization.halfsize(fill(3f0, 1, 1)) == fill(3f0, 1, 1)
 
     # The level on which points are closest to one pixel apart

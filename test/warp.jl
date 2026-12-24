@@ -9,7 +9,7 @@ transformallocations(H, x) = (transform(H, x); @allocated transform(H, x))
     warp = HomographyWarp()
     @test nvars(warp) == static(8)
     @test nvars(TranslationWarp()) == static(2)
-    @test nvars(ShiftRotateScaleWarp()) == static(4)
+    @test nvars(SimilarityWarp()) == static(4)
     @test nvars(AffineWarp()) == static(6)
 
     # The update's generators, term by term against known matrices (column-major) for this v and warps of
@@ -19,7 +19,7 @@ transformallocations(H, x) = (transform(H, x); @allocated transform(H, x))
                   4 => [1.03, 0.050000000000000003, 0, -0.050000000000000003, 1.03, 0, 0.11, -0.070000000000000007, 0.93999999999999995],
                   6 => [1.01, 0.089999999999999997, 0, -0.010000000000000002, 1.05, 0, 0.11, -0.070000000000000007, 0.93999999999999995],
                   8 => [1.01, 0.089999999999999997, 0.0060000000000000001, -0.010000000000000002, 1.05, -0.0080000000000000002, 0.11, -0.070000000000000007, 0.93999999999999995])
-    for W in (TranslationWarp, ShiftRotateScaleWarp, AffineWarp, HomographyWarp)
+    for W in (TranslationWarp, SimilarityWarp, AffineWarp, HomographyWarp)
         n = Int(nvars(W()))
         @test vec(update(W(), v[1:n]).mat) ≈ expected[n] atol=1e-15
         # Right composition, with an offset into the update vector
@@ -35,7 +35,7 @@ transformallocations(H, x) = (transform(H, x); @allocated transform(H, x))
     @test VisualGeometryOptimization.homographyupdate(update(HomographyWarp(), v).mat) ≈ v
 
     # and with a number of parameters, the update of the warp that has them
-    for W in (TranslationWarp, ShiftRotateScaleWarp, AffineWarp, HomographyWarp)
+    for W in (TranslationWarp, SimilarityWarp, AffineWarp, HomographyWarp)
         n = nvars(W())
         @test VisualGeometryOptimization.homographyupdate(update(W(), v[1:dynamic(n)]).mat, n) ≈ v[1:dynamic(n)]
         @test VisualGeometryOptimization.castwarp(W(), H33) === W(H33)
@@ -83,7 +83,7 @@ end
     # A shift, rotation and scale: the scale, whatever the rotation
     for scale in (0.3, 1.0, 2.5), angle in (0.0, 0.4, pi / 4, 2.0)
         s, c = scale .* sincos(angle)
-        @test samplespacing(ShiftRotateScaleWarp(SMatrix{3, 3}(c, s, 0.0, -s, c, 0.0, 5.0, 3.0, 1.0)), x) ≈ scale
+        @test samplespacing(SimilarityWarp(SMatrix{3, 3}(c, s, 0.0, -s, c, 0.0, 5.0, 3.0, 1.0)), x) ≈ scale
     end
     # Foreshortened: that of the direction least compressed
     @test samplespacing(AffineWarp(SMatrix{3, 3}(0.2, 0.0, 0.0, 0.0, 0.9, 0.0, 0.0, 0.0, 1.0)), x) ≈ 0.9

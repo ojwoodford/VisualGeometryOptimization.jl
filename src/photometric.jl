@@ -255,7 +255,7 @@ The Jacobian is by the chain rule: that with respect to the homography's update,
 respect to the variables', by forward-mode automatic differentiation of `homography`. The image is therefore differentiated
 in 8 directions, however many the variables' parameters.
 
-The patch's `warp` can reduce those 8, and the computation with them: with a `ShiftRotateScaleWarp` the image is
+The patch's `warp` can reduce those 8, and the computation with them: with a `SimilarityWarp` the image is
 differentiated in 4 directions, and the rest of the homography's update (its shear and perspective) is left out of the
 Jacobian. The residual is still that of the whole homography, so the Jacobian is an approximation, unless `homography`
 only returns warps of that type. It suits small images, which hardly determine the rest. An `AffineWarp` has 6 directions,
