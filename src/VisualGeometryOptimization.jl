@@ -8,10 +8,10 @@ export ImageScale, Image, ImagePyramid # Image variable types
 # Functions
 export transform, fourpointhomography, rodrigues, invrodrigues, project, proj2rot # Multi-view geometry helper functions
 export ideal2image, image2ideal, ideal2distorted, distorted2ideal, convertlens # Camera and lens transformations
-export sample, image2pixel, pixel2image, halfsize, baseimage # Image sampling and transformations
-export extract_edgelets, compute_order # Feature extraction
-export dense_patches, edgelet_patch, dso_patch, EDGELET_OFFSETS # Sample layouts
-export PhotometricPatch, PhotometricResidual, PlanarPatchResidual, selectlevels!, ForwardJacobian, InverseJacobian, ESMJacobian, NCCCost, SSDCost # Photometric residuals
+export sample, image2pixel, pixel2image, baseimage # Image sampling and transformations
+export extractedgelets, computeorder # Feature extraction
+export regionpoints, regionblocks, edgeletpatch, dsopatch # Sample layouts
+export PhotometricPatch, PhotometricResidual, selectlevels!, ForwardJacobian, InverseJacobian, ESMJacobian, NCCMetric, SSDMetric # Photometric residuals
 export PlaneDistanceResidual # Plane residuals
 export PatchAlignment, align!, align # Photometric alignment
 export optimizeBAproblem, optimizeBALproblem, loadBALproblem, makeBALproblem 
@@ -19,7 +19,8 @@ export optimizeEssentialMatrixproblem, loadEssentialMatrixproblem, makeEssential
 export computeauc # Error metric computation 
 
 using StaticArrays, LinearAlgebra, Static
-using Images, ImageTransformations, Interpolations
+using ImageCore: Gray, gray, AbstractGray, Colorant, RGB, N0f8
+using Interpolations: AbstractInterpolation, BSpline, Linear, extrapolate, interpolate
 using ForwardDiff: ForwardDiff
 using FastNorm: mean0norm1!!
 using VisualGeometryDatasets: loadbaldataset, loadransac2020twoview

@@ -47,6 +47,9 @@ transformallocations(H, x) = (transform(H, x); @allocated transform(H, x))
     @test transform(H, SVector(1.0, 3.0)) ≈ gt[:, 2]
     @test transform(H, SVector(1.0, 3.0)) isa SVector{2, Float64}
 
+    @test transform(H, [SVector(1.0, 2.0), SVector(1.0, 3.0)]) ≈ [gt[:, 1], gt[:, 2]]
+    @test transform(H, SVector(SVector(1.0, 2.0), SVector(1.0, 3.0))) isa SVector{2, SVector{2, Float64}}
+
     # transform allocates nothing
     transform(H, coords); transform(H, coords[:, 1])
     @test transformallocations(H, coords) == 0
@@ -66,6 +69,8 @@ transformallocations(H, x) = (transform(H, x); @allocated transform(H, x))
     Hk = H.mat / H.mat[3, 3]
     @test fourpointhomography(X, transform(H, X)) ≈ Hk
     @test fourpointhomography(Matrix(X), Matrix(transform(H, X))) ≈ Hk
+    @test fourpointhomography([X[:, i] for i in 1:4], [transform(H, X[:, i]) for i in 1:4]) ≈ Hk
+    @test_throws DimensionMismatch fourpointhomography([X[:, i] for i in 1:3], [X[:, i] for i in 1:3])
     @test_throws DimensionMismatch fourpointhomography(X[:, 1:3], X[:, 1:3])
 end
 

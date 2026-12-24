@@ -39,7 +39,7 @@ end
 function visualize_edgelets(im)
     # Compute the edgelet points
     im = Gray.(im)
-    X, rot, gradmag = extract_edgelets(im)
+    X, rot, gradmag = extractedgelets(im)
     X, rot = stack(X), stack(rot) # 2 × N matrices
 
     # Transform the edgelets

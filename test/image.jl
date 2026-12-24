@@ -28,24 +28,27 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
 
     # Test image pyramid generation
     impyr = ImagePyramid(Image(testimage("cameraman.tif"), 0.0, 0.0, 1.0))
-    @test length(impyr.level) == 5
-    @test size(impyr.level[1]) == (512, 512)
-    @test size(impyr.level[5]) == (32, 32)
+    @test length(impyr) == 5
+    @test size(impyr[1]) == (512, 512)
+    @test size(impyr[5]) == (32, 32)
 
     # A given number of levels, each the halfsize of the one before
     base = Image(rand(100, 150), 1.0, 2.0, 3.0; fill = 5)
     impyr = ImagePyramid(base; nlevels = 7)
-    @test size.(impyr.level) == [(100, 150), (50, 75), (25, 38), (13, 19), (7, 10), (4, 5), (2, 3)]
-    @test impyr.level[1] === base
-    @test all(l -> baseimage(impyr.level[l]) == baseimage(halfsize(impyr.level[l-1])) && impyr.level[l].imscale == halfsize(impyr.level[l-1].imscale), 2:7)
-    @test length(ImagePyramid(base; nlevels = 1).level) == 1
+    @test size.(impyr) == [(100, 150), (50, 75), (25, 38), (13, 19), (7, 10), (4, 5), (2, 3)]
+    @test impyr[1] === base
+    @test all(l -> baseimage(impyr[l]) == baseimage(VisualGeometryOptimization.halfsize(impyr[l-1])) && impyr[l].imscale == VisualGeometryOptimization.halfsize(impyr[l-1].imscale), 2:7)
+    @test length(ImagePyramid(base; nlevels = 1)) == 1
+    @test collect(impyr) == [impyr[l] for l in eachindex(impyr)] && impyr[end] === impyr[7] && first(impyr) === base
+    @test eltype(impyr) == typeof(base) && collect(impyr) isa Vector{typeof(base)}
+    @test_throws BoundsError impyr[8]
     @test_throws ArgumentError ImagePyramid(base; nlevels = 0)
     @test_throws ArgumentError ImagePyramid(base; nlevels = 8) # Its last level would be 1 pixel high
 
     # Test sampling from the image: points are (x, y), x the column, pixel centres at integers
     impyr = ImagePyramid(Image(testimage("cameraman.tif"), 0.0, 0.0, 1.0))
     x = SVector(205.0, 267.0)
-    @test sample(impyr.level[1], x) == baseimage(impyr.level[1])[267, 205]
+    @test sample(impyr[1], x) == baseimage(impyr[1])[267, 205]
 
     # An asymmetric image: the value is 10 * row + column
     im = [10.0 * r + c for r in 1:4, c in 1:6]
@@ -54,6 +57,8 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
     @test sample(image, SVector(2.25, 3.5)) ≈ 37.25 # Bilinear between pixel centres
     @test sample(image, [SVector(1.0, 1.0), SVector(6.0, 4.0)]) == [11.0, 46.0]
     @test sample(image, SVector(SVector(1.0, 1.0), SVector(6.0, 4.0))) === SVector(11.0, 46.0)
+    @test sample(image, SMatrix{2, 2}(1.0, 1.0, 6.0, 4.0)) === SVector(11.0, 46.0)
+    @test sample(image, SVector(5, 2)) == 25.0
 
     # Images are float matrices; out-of-bounds samples are the fill value, with zero derivatives
     @test sample(image, SVector(0.5, 2.0)) == 0.0 # The default fill
@@ -74,16 +79,16 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
     # The pyramid's scaling matches its filter: a point samples the same at every level of a bilinear image
     im = [3.0 + 0.5 * c - 0.25 * r + 0.01 * r * c for r in 1:64, c in 1:96]
     impyr = ImagePyramid(Image(im, 2.0, -1.0, 1.5))
-    @test length(impyr.level) == 2
+    @test length(impyr) == 2
     for x in (SVector(10.3, 20.7), SVector(5.2, 15.2), SVector(30.0, 3.1))
-        @test sample(impyr.level[2], x) ≈ sample(impyr.level[1], x)
+        @test sample(impyr[2], x) ≈ sample(impyr[1], x)
     end
-    @test image2pixel(halfsize(ImageScale(2.0, -1.0, 1.5)), SVector(10.0, 20.0)) ≈ image2pixel(ImageScale(2.0, -1.0, 1.5), SVector(10.0, 20.0)) ./ 2 .+ 0.25
+    @test image2pixel(VisualGeometryOptimization.halfsize(ImageScale(2.0, -1.0, 1.5)), SVector(10.0, 20.0)) ≈ image2pixel(ImageScale(2.0, -1.0, 1.5), SVector(10.0, 20.0)) ./ 2 .+ 0.25
 
     # and it does for odd sizes too, away from the borders, where the edge pixels are repeated
     for (h, w) in ((75, 101), (64, 37), (19, 25))
         ramp = Image([3.0 + 0.5 * c - 0.25 * r for r in 1:h, c in 1:w], 2.0, -1.0, 1.5)
-        half = halfsize(ramp)
+        half = VisualGeometryOptimization.halfsize(ramp)
         @test size(half) == (cld(h, 2), cld(w, 2))
         for p in (SVector(5.2, 6.1), SVector(w / 2, h / 2), SVector(w - 4.0, h - 4.0))
             x = pixel2image(ramp.imscale, p)
@@ -91,21 +96,28 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
         end
     end
     # The filter is [1 3 3 1] / 8 along each dimension, and repeats the edge pixels
-    impulse(r, c, h, w) = (A = zeros(h, w); A[r, c] = 64; baseimage(halfsize(Image(A, 0.0, 0.0, 1.0))))
+    impulse(r, c, h, w) = (A = zeros(h, w); A[r, c] = 64; baseimage(VisualGeometryOptimization.halfsize(Image(A, 0.0, 0.0, 1.0))))
     @test impulse(4, 5, 8, 8) == [0 0 0 0; 0 3 9 0; 0 1 3 0; 0 0 0 0]
     @test impulse(1, 1, 4, 4) == [16 0; 0 0]
     @test impulse(5, 5, 5, 5) == [0 0 0; 0 1 7; 0 7 49]
-    @test all(==(7), baseimage(halfsize(Image(fill(7.0, 5, 8), 0.0, 0.0, 1.0))))
-    @test halfsize(fill(3f0, 1, 1)) == fill(3f0, 1, 1)
+    @test all(==(7), baseimage(VisualGeometryOptimization.halfsize(Image(fill(7.0, 5, 8), 0.0, 0.0, 1.0))))
+    @test VisualGeometryOptimization.halfsize(fill(3f0, 1, 1)) == fill(3f0, 1, 1)
 
     # The level on which points are closest to one pixel apart
     impyr = ImagePyramid(Image(rand(128, 128), 0.0, 0.0, 2.0)) # Levels of 2, 1 and 0.5 pixels per unit
-    @test length(impyr.level) == 3
+    @test length(impyr) == 3
     level(spacing) = VisualGeometryOptimization.nearestlevel(impyr, spacing, 2)
     @test level.([0.01, 0.5, 0.7, 0.72, 1.0, 1.4, 1.42, 2.0, 100.0]) == [1, 1, 1, 2, 2, 2, 3, 3, 3]
     @test level.([0.0, Inf, NaN]) == [2, 2, 2]
     @test level.([nextfloat(0.0), floatmax()]) == [1, 3]
-    @test VisualGeometryOptimization.nearestlevel(impyr.level[1], 1.0, 3) == 3
+    @test VisualGeometryOptimization.nearestlevel(impyr[1], 1.0, 3) == 3
+
+    # The scale's numbers are promoted to a float type, and the scale must be positive
+    @test ImageScale(0, 1, 2) === ImageScale(0.0, 1.0, 2.0)
+    @test ImageScale(0, 0, 2f0) isa ImageScale{Float32}
+    @test ImageScale(SVector(320, 240)) === ImageScale(320.0, 240.0, 320.0)
+    @test Image(rand(4, 4), 0, 0, 1.0).imscale === ImageScale(0.0, 0.0, 1.0)
+    @test_throws ArgumentError ImageScale(0, 0, 0)
 
     # The coordinate conversions of a vector of points are those of each point
     points = [SVector(10.0, 20.0), SVector(-3.0, 4.5), SVector(0.0, 7.0)]
@@ -114,5 +126,5 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
     @test pixel2image(imscale, image2pixel(imscale, points)) ≈ points
 
     # The pyramid keeps the fill value
-    @test sample(halfsize(Image(rand(8, 8), 0.0, 0.0, 1.0; fill = -100)), SVector(0.0, 1.0)) == -100.0
+    @test sample(VisualGeometryOptimization.halfsize(Image(rand(8, 8), 0.0, 0.0, 1.0; fill = -100)), SVector(0.0, 1.0)) == -100.0
 end

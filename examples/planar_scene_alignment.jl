@@ -56,20 +56,20 @@ end
 
 # The residual of a patch: VGO's NCC residual with the homography above, a function of the camera, the source's pose, the
 # target's pose and the plane, with those indices in the model
-patchresidual(patch, target, varind) = PlanarPatchResidual{Tuple{Camera, Pose, Pose, Plane}}(patch, target, planehomography, varind)
+patchresidual(patch, target, varind) = PhotometricResidual{Tuple{Camera, Pose, Pose, Plane}}(patch, target, planehomography, varind)
 
 ######## Alignment ########
 
 # The patches of one level of the plane image, in its pixel coordinates: `nedgelets` edgelet patches (16 points across an
 # edge), the strongest edgelets spread out over the image, if it has as many, otherwise 8 × 8 blocks
 function levelpatches(image::AbstractMatrix, nedgelets)
-    X, dir, gradmag = extract_edgelets(image; mingradmag = 1) # Intensities 0 to 255
+    X, dir, gradmag = extractedgelets(image; mingradmag = 1) # Intensities 0 to 255
     length(X) >= nedgelets || return imageblocks(size(image))
-    return [edgelet_patch(X[i], dir[i]) for i in compute_order(X, log1p.(gradmag), nedgelets)]
+    return [edgeletpatch(X[i], dir[i]) for i in computeorder(X, log1p.(gradmag), nedgelets)]
 end
 # The 8 × 8 blocks of points, 2 pixels apart, that cover an image
 function imageblocks((h, w)::Tuple)
-    block = dense_patches(SVector(0, 0, 9, 9), static(8))[1]
+    block = regionblocks(SVector(0, 0, 9, 9), static(8))[1]
     starts(n) = 1+(n-9)%2÷2:2:n-8
     return [block .+ SVector(x, y) for x in starts(w) for y in starts(h)]
 end
@@ -103,7 +103,7 @@ levels reduce 800 × 600 images to 13 × 10. A level's costs are the normalized 
 plane image, against each other image; and one `PlaneDistanceResidual`, which puts the plane at `distance` from the plane
 image's camera along the central pixel's ray. On the coarsest level, the whole plane image but a border of 10% of its width
 is one patch, without a robust kernel. On the others the patches have the robust `kernel`, and are `nedgelets` edgelet
-patches (see `edgelet_patch`), strong and spread out, if the plane image has that many edgelets on that level, otherwise
+patches (see `edgeletpatch`), strong and spread out, if the plane image has that many edgelets on that level, otherwise
 overlapping 8 × 8 blocks, 2 pixels apart. The plane is optimized from level `planelevel` down, and the focal length from
 level `focallevel` down; they are constant on the coarser levels, whose few pixels hardly determine them.
 A level's patches are of that level of the plane image. Each is compared with the level of the other image on which its
@@ -132,9 +132,9 @@ function alignplanarscene(images::AbstractVector{<:AbstractMatrix}, focal::Real;
     variables = Variable[camera; fill(Pose3D(), n); plane]
     levels = []
     for l in nlevels:-1:finest
-        source = pyramids[planeimage].level[l]
+        source = pyramids[planeimage][l]
         warp = levelwarp(nlevels - l + 1)
-        makepatch(X, kernel) = PhotometricPatch(source, pixel2image(source.imscale, X); level = l, warp, kernel, jacobian)
+        makepatch(X, kernel) = PhotometricPatch(source, pixel2image(source.imscale, X); warp, kernel, jacobian)
         patches = l == nlevels ? [makepatch(wholeimage(size(source)), NoRobust())] : [makepatch(X, kernel) for X in levelpatches(baseimage(source), nedgelets)]
         unfixed = setdiff(2:n+1, fixed + 1) # The poses
         l <= planelevel && push!(unfixed, n + 2) # The plane
@@ -187,7 +187,7 @@ end
 function overlayfigure(images, planeimage, result)
     level = result.levels[end].level
     c = imagecentre(images[planeimage])
-    ims = [ImagePyramid(Image(im, c[1], c[2], 1.0; fill = sum(im) / length(im)); nlevels = level).level[level] for im in images]
+    ims = [ImagePyramid(Image(im, c[1], c[2], 1.0; fill = sum(im) / length(im)); nlevels = level)[level] for im in images]
     others = setdiff(eachindex(images), planeimage)
     panel(i, warp, title) = plot(overlay(ims[planeimage], ims[i], warp); title, titlefontsize = 10, framestyle = :none, legend = false)
     warp(i) = HomographyWarp(planehomography(result.camera, result.poses[planeimage], result.poses[i], result.plane))

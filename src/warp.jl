@@ -1,7 +1,15 @@
 abstract type AbstractProjectiveWarp end
 
-# Apply a projective warp to 2D points (columns of a matrix, or one point) or to homogeneous 3D points (columns), by
-# static indexing of the 3 x 3 matrix
+"""
+    transform(warp, x)
+
+Apply a warp ([`HomographyWarp`](@ref), [`AffineWarp`](@ref), [`ShiftRotateScaleWarp`](@ref) or [`TranslationWarp`](@ref)) to
+2D points. `x` is a point (an `SVector{2}`), a `2 × N` static matrix of points, a vector of points, or a `3 × N` static
+matrix of points in homogeneous coordinates (`[x; y; w]`, not 3D points), which gives a `2 × N` one.
+"""
+function transform end
+
+# By static indexing of the 3 x 3 matrix
 function transform(warp::AbstractProjectiveWarp, coords::StaticMatrix{2})
     M = warp.mat
     return (M[SOneTo(2), SOneTo(2)] * coords .+ M[SOneTo(2), 3]) ./ (M[3, SOneTo(2)]' * coords .+ M[3, 3])
@@ -10,10 +18,12 @@ function transform(warp::AbstractProjectiveWarp, coords::StaticMatrix{3})
     M = warp.mat
     return (M[SOneTo(2), SOneTo(3)] * coords) ./ (M[3, SOneTo(3)]' * coords)
 end
-function transform(warp::AbstractProjectiveWarp, point::StaticVector{2})
+function transform(warp::AbstractProjectiveWarp, point::StaticVector{2, <:Real})
     M = warp.mat
     return (M[SOneTo(2), SOneTo(2)] * point + M[SOneTo(2), 3]) / (M[3, SOneTo(2)]' * point + M[3, 3])
 end
+
+transform(warp::AbstractProjectiveWarp, points::AbstractVector{<:StaticVector{2}}) = map(x -> transform(warp, x), points)
 
 # The distance between the transforms of points one unit apart, around a point x: the larger of the lengths of the
 # transform's derivatives in x and in y (their lengths, not their elements, so that it doesn't depend on the warp's rotation)
@@ -78,7 +88,7 @@ macro defineprojectivewarp(name, flags)
     end
 
     return esc(quote
-        struct $name{T} <: AbstractProjectiveWarp
+        Base.@__doc__ struct $name{T} <: AbstractProjectiveWarp
             mat::SMatrix{3, 3, T, 9}
         end
         $name() = $name(SMatrix{3, 3, Float64, 9}(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0))
@@ -92,9 +102,53 @@ macro defineprojectivewarp(name, flags)
         end
     end)
 end
+"""
+    TranslationWarp()
+    TranslationWarp(mat::SMatrix{3, 3})
+
+A warp of 2D points by a `3 × 3` matrix, `mat` (the identity, by default), as an optimization variable whose updates are
+translations: 2 parameters. [`transform`](@ref) applies it to points.
+
+The type limits the update, not the matrix: an update multiplies `mat` on the right by the update's matrix, and any
+`mat` is accepted and kept. So a warp can start from a homography, for example, and be optimized only by translations.
+"""
 @defineprojectivewarp(TranslationWarp, 3)
+
+"""
+    ShiftRotateScaleWarp()
+    ShiftRotateScaleWarp(mat::SMatrix{3, 3})
+
+A warp of 2D points by a `3 × 3` matrix, `mat` (the identity, by default), as an optimization variable whose updates are
+translations, rotations and scales (similarities): 4 parameters. [`transform`](@ref) applies it to points.
+
+The type limits the update, not the matrix: an update multiplies `mat` on the right by the update's matrix, and any `mat`
+is accepted and kept. So a warp can start from a homography, for example, and be optimized only by translations, rotations
+and scales (similarities).
+"""
 @defineprojectivewarp(ShiftRotateScaleWarp, 15)
+
+"""
+    AffineWarp()
+    AffineWarp(mat::SMatrix{3, 3})
+
+A warp of 2D points by a `3 × 3` matrix, `mat` (the identity, by default), as an optimization variable whose updates are
+affine transforms: 6 parameters. [`transform`](@ref) applies it to points.
+
+The type limits the update, not the matrix: an update multiplies `mat` on the right by the update's matrix, and any
+`mat` is accepted and kept. So a warp can start from a homography, for example, and be optimized only by affine transforms.
+"""
 @defineprojectivewarp(AffineWarp, 63)
+
+"""
+    HomographyWarp()
+    HomographyWarp(mat::SMatrix{3, 3})
+
+A warp of 2D points by a `3 × 3` matrix, `mat` (the identity, by default), as an optimization variable whose updates are
+homographies: 8 parameters. [`transform`](@ref) applies it to points.
+
+The type limits the update, not the matrix: an update multiplies `mat` on the right by the update's matrix, and any
+`mat` is accepted and kept.
+"""
 @defineprojectivewarp(HomographyWarp, 255)
 
 # The inverse of HomographyWarp's update, to first order: the update vector of a matrix G near the identity, up to scale.
@@ -110,11 +164,10 @@ end
 """
     H = fourpointhomography(X, Y)
 
-The homography that maps four points to four others: `X` and `Y` are `2 × 4` matrices of points `(x, y)`, columns in
-correspondence, and `H` (an `SMatrix{3, 3, Float64}`, scaled so that `H[3, 3] == 1`) maps each column of `X`, as `[x; y;
-1]`, to the matching column of `Y`, up to scale. The points are normalized
-(centred on their mean, scaled to a mean distance of √2 from it) before the linear solve, for conditioning. No three of
-either set may be collinear.
+The homography that maps four points to four others: `X` and `Y` are `2 × 4` matrices of points `(x, y)`, or vectors of
+four points, in correspondence, and `H` (an `SMatrix{3, 3, Float64}`, scaled so that `H[3, 3] == 1`) maps each point of
+`X`, as `[x; y; 1]`, to the matching point of `Y`, up to scale. The points are normalized (centred on their mean, scaled
+to a mean distance of √2 from it) before the linear solve, for conditioning. No three of either set may be collinear.
 """
 function fourpointhomography(X::AbstractMatrix{<:Real}, Y::AbstractMatrix{<:Real})
     size(X) == (2, 4) && size(Y) == (2, 4) || throw(DimensionMismatch("X and Y must be 2 × 4"))
@@ -137,6 +190,11 @@ function fourpointhomography(X::AbstractMatrix{<:Real}, Y::AbstractMatrix{<:Real
     Hn = SMatrix{3, 3, Float64}(h[1], h[4], h[7], h[2], h[5], h[8], h[3], h[6], 1.0)
     H = inv(Ty) * Hn * Tx
     return H / H[3, 3]
+end
+
+function fourpointhomography(X::AbstractVector{<:StaticVector{2}}, Y::AbstractVector{<:StaticVector{2}})
+    length(X) == length(Y) == 4 || throw(DimensionMismatch("X and Y must have 4 points"))
+    return fourpointhomography(reduce(hcat, X), reduce(hcat, Y))
 end
 
 # The similarity transform that centres points on their mean and scales them to a mean distance of √2 from it

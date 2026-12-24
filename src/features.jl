@@ -19,17 +19,31 @@ function suppressnonmaxima!(keep::AbstractVector{Int}, candidates::AbstractVecto
     return keep
 end
 
+# The gradients of an image in x (across the columns) and y (down the rows), per pixel, by the Bickley kernel: the central
+# difference along one dimension and the filter [1 4 1] / 6 along the other. The edge pixels are repeated beyond the border
+function imagegradients(im::Matrix{Float64})
+    h, w = size(im)
+    Ix, Iy = similar(im), similar(im)
+    @inbounds for x in 1:w, y in 1:h
+        l, r, u, d = max(x - 1, 1), min(x + 1, w), max(y - 1, 1), min(y + 1, h)
+        Ix[y, x] = ((im[u, r] - im[u, l]) + 4 * (im[y, r] - im[y, l]) + (im[d, r] - im[d, l])) / 12
+        Iy[y, x] = ((im[d, l] - im[u, l]) + 4 * (im[d, x] - im[u, x]) + (im[d, r] - im[u, r])) / 12
+    end
+    return Ix, Iy
+end
+
 """
-    X, dir, gradmag = extract_edgelets(im; mingradmag=1/255, nonmaxradius=1.5, mask=trues(size(im)))
+    X, dir, gradmag = extractedgelets(im; mingradmag=1/255, nonmaxradius=1.5, mask=trues(size(im)))
 
 Find the edgelets in the image `im`: the points of locally maximal gradient magnitude along the gradient, to
 sub-pixel accuracy.
 
-The gradients are Images' `imedge` with the Bickley kernel, of the gray-level image, in intensity units per pixel. A
-pixel is an edgelet if its gradient magnitude exceeds `mingradmag`, is greater than the magnitude one pixel
-down the gradient and at least the magnitude one pixel up it (interpolated bilinearly), and is not within
-`nonmaxradius` pixels of a stronger edgelet; and if `mask` is true there and it is more than 6 pixels from the
-image border. Its position is the peak of a parabola fitted to those three magnitudes, along the gradient.
+`im` is a matrix of real numbers, gray levels or colors, converted as [`Image`](@ref) does (so a `UInt8` image is on a
+0–255 scale). The gradients are by the Bickley kernel, of the gray-level image, in intensity units per pixel. A pixel is
+an edgelet if its gradient magnitude exceeds `mingradmag`, is greater than the magnitude one pixel down the gradient and
+at least the magnitude one pixel up it (interpolated bilinearly), and is not within `nonmaxradius` pixels of a stronger
+edgelet; and if `mask` is true there and it is more than 6 pixels from the image border. Its position is the peak of a
+parabola fitted to those three magnitudes, along the gradient.
 
 `mingradmag` defaults to one gray level of 255, for images in [0, 1]; use 1 for images in [0, 255]. `mask` is not
 modified.
@@ -40,17 +54,16 @@ Returns, for `N` edgelets in no particular order:
 - `dir`: a vector of the `N` unit gradient directions `(x, y)`, `SVector`s, pointing towards increasing intensity.
 - `gradmag`: a vector of the `N` gradient magnitudes.
 
-To choose the best `n` of a set of edgelets, spread across the image or a region of it, use
-[`compute_order`](@ref).
-"""
-function extract_edgelets(im::AbstractMatrix; mingradmag::Real=1/255, nonmaxradius::Real=1.5, mask::AbstractMatrix{Bool}=trues(size(im)))
-    size(mask) == size(im) || throw(DimensionMismatch("mask must be the size of the image"))
-    I = Float64.(Gray.(im))
-    Iy, Ix, mag, _ = imedge(I, KernelFactors.bickley, "replicate")
-    return edgeletsfromgradients(Ix, Iy, mag, mask, mingradmag, nonmaxradius) # Function barrier: imedge's output type is not inferred
-end
+The positions are in pixel coordinates: convert those from an image of any other scale, such as a level of a pyramid, with
+[`pixel2image`](@ref) before sampling an [`Image`](@ref) there.
 
-function edgeletsfromgradients(Ix::AbstractMatrix{Float64}, Iy::AbstractMatrix{Float64}, mag::AbstractMatrix{Float64}, mask::AbstractMatrix{Bool}, mingradmag::Real, nonmaxradius::Real)
+To choose the best `n` of a set of edgelets, spread across the image or a region of it, use
+[`computeorder`](@ref).
+"""
+function extractedgelets(im::AbstractMatrix; mingradmag::Real=1/255, nonmaxradius::Real=1.5, mask::AbstractMatrix{Bool}=trues(size(im)))
+    size(mask) == size(im) || throw(DimensionMismatch("mask must be the size of the image"))
+    Ix, Iy = imagegradients(Matrix{Float64}(floatimage(im)))
+    mag = hypot.(Ix, Iy)
     magitp = interpolate(mag, BSpline(Linear())) # Indexed (y, x)
 
     # Candidates: inside the border and the mask, above the threshold, and maximal along the gradient
@@ -90,7 +103,7 @@ function edgeletsfromgradients(Ix::AbstractMatrix{Float64}, Iy::AbstractMatrix{F
 end
 
 """
-    order = compute_order(X, W, n; radius=0)
+    order = computeorder(X, W, n; radius=0)
 
 Choose up to `n` of the points `X` (a vector of `SVector`s), each with a weight in the vector `W`, so that the
 chosen points are strong and spread out.
@@ -103,9 +116,9 @@ Returns the indices of the chosen points, in the order chosen (at most `n` of th
 
 The work is proportional to `n` times the number of points, so for many points (a whole image's edgelets), call
 it on those in each region separately. For example, the 100 best edgelets of a region are
-`compute_order(X[inregion], log1p.(gradmag[inregion]), 100)`.
+`computeorder(X[inregion], log1p.(gradmag[inregion]), 100)`.
 """
-function compute_order(X::AbstractVector{<:StaticVector}, W::AbstractVector{<:Real}, n::Integer; radius::Real=0)
+function computeorder(X::AbstractVector{<:StaticVector}, W::AbstractVector{<:Real}, n::Integer; radius::Real=0)
     N = length(X)
     length(W) == N || throw(DimensionMismatch("W must have one weight per point of X"))
     n = min(n, N)

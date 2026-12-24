@@ -58,10 +58,10 @@ end
 # Edgelets: those in the region whose patch is inside the image, the n strongest and most spread out
 function edgeletblocks(image::AbstractMatrix, C::AbstractMatrix, n::Integer)
     mask = [inpolygon(x, y, C) for y in axes(image, 1), x in axes(image, 2)]
-    X, dir, gradmag = extract_edgelets(image; mingradmag = 1, mask) # Intensities 0 to 255
-    patches = edgelet_patch.(X, dir)
+    X, dir, gradmag = extractedgelets(image; mingradmag = 1, mask) # Intensities 0 to 255
+    patches = edgeletpatch.(X, dir)
     keep = findall(P -> all(1 .< P .< SVector(size(image, 2), size(image, 1))), patches)
-    return patches[keep[compute_order(X[keep], log1p.(gradmag[keep]), n)]]
+    return patches[keep[computeorder(X[keep], log1p.(gradmag[keep]), n)]]
 end
 
 # The patches of a level for the `features` setting: dense blocks; or, for :edgelets, the
@@ -105,7 +105,7 @@ coarse levels with no patches are skipped. Each level is optimized by SecondOrde
 outside an image are 128, as the tracker's.
 
 - `cost`: `:ncc` (normalized cross-correlation, invariant to an affine change of intensity in each patch) or `:ssd` (the
-  sum of squared differences of intensities): VGO's `NCCCost` or `SSDCost`. They differ only in the normalization of the
+  sum of squared differences of intensities): VGO's `NCCMetric` or `SSDMetric`. They differ only in the normalization of the
   patches.
 - `jacobian`: the Jacobian of the patches' residuals, VGO's `ForwardJacobian()`, `InverseJacobian()` or `ESMJacobian()`.
 - `kernel`: the robustifier applied to each patch's squared residual norm, an NLLSModel kernel such as
@@ -139,7 +139,7 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
     size(sourcecorners) == size(targetcorners) == (2, 4) || throw(DimensionMismatch("the corners must be 2 × 4 matrices"))
     cost in (:ncc, :ssd) || throw(ArgumentError("cost must be :ncc or :ssd"))
     # Hidden from inference, so that only the solve of the cost used is compiled
-    patchcost = Base.inferencebarrier(cost === :ssd ? SSDCost() : NCCCost())
+    metric = Base.inferencebarrier(cost === :ssd ? SSDMetric() : NCCMetric())
     features in (:blocks, :edgelets) || throw(ArgumentError("features must be :blocks or :edgelets"))
     Cs = Matrix{Float64}(sourcecorners)
     Ct = Matrix{Float64}(targetcorners)
@@ -148,7 +148,7 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
     # converted to the base's
     spyr = ImagePyramid(Image(source, 0.0, 0.0, 1.0; fill = 128))
     tpyr = ImagePyramid(Image(target, 0.0, 0.0, 1.0; fill = 128))
-    spyramid, tpyramid = spyr.level, tpyr.level
+    spyramid, tpyramid = spyr, tpyr
     nlevels = min(length(spyramid), length(LEVELWARPS))
     patches = map(1:nlevels) do l
         scale = spyramid[l].imscale
@@ -222,7 +222,7 @@ function alignregion(source::AbstractMatrix, target::AbstractMatrix, sourcecorne
         isempty(patches[l]) && continue
         W = LEVELWARPS[l]
         display && Base.inferencebarrier(figure)(l, warps[end])
-        r = alignlevel(W(warps[end].mat), spyr, tpyr, l, patches[l], patchcost, kernel, jacobian, options)
+        r = alignlevel(W(warps[end].mat), spyr[l], tpyr, patches[l], metric, kernel, jacobian, options)
         push!(warps, HomographyWarp(r.warp.mat))
         display && Base.inferencebarrier(draw)(l, warps[end])
         push!(levels, (; level = l, warptype = W, npatches = length(patches[l]), r.iterations, r.startcost, r.cost))
@@ -233,8 +233,8 @@ end
 
 # Optimize a warp on one level, by VGO's PatchAlignment. A function barrier: the residuals' type depends on the level's warp
 # and patches, and on the cost
-function alignlevel(warp, source::ImagePyramid, target::ImagePyramid, level::Int, patches::Vector, cost, kernel, jacobian, options)
-    warp, r = align!(PatchAlignment(source.level[level], patches; level, warp, cost, kernel, jacobian, options), target, warp)
+function alignlevel(warp, source::Image, target::ImagePyramid, patches::Vector, metric, kernel, jacobian, options)
+    warp, r = align!(PatchAlignment(source, patches; warp, metric, kernel, jacobian, options), target, warp)
     return (; warp, iterations = r.niterations, r.startcost, cost = r.bestcost)
 end
 

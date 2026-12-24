@@ -18,9 +18,9 @@ allocations(f::F, args::Vararg{Any, N}) where {F, N} = (f(args...); @allocated f
         return hcat([(copy(computeresidual(res, update(warp, h .* (1:8 .== j)))) - copy(computeresidual(res, update(warp, -h .* (1:8 .== j))))) / (2 * h[j]) for j in 1:8]...)
     end
 
-    for (name, points) in (("static", dense_patches(region, static(6))[11]), ("edgelet", edgelet_patch(SVector(70.2, 50.6), SVector(0.6, 0.8))), ("dynamic", dense_patches(region)))
+    for (name, points) in (("static", regionblocks(region, static(6))[11]), ("edgelet", edgeletpatch(SVector(70.2, 50.6), SVector(0.6, 0.8))), ("dynamic", regionpoints(region)))
         @testset "$name" begin
-            res = PhotometricResidual(source, points, source, 1)
+            res = PhotometricResidual(PhotometricPatch(source, points), source)
             N = points isa StaticMatrix ? size(points, 2) : length(points)
             @test nres(res) == N
             @test (nres(res) isa StaticInt) == (points isa StaticMatrix)
@@ -37,11 +37,15 @@ allocations(f::F, args::Vararg{Any, N}) where {F, N} = (f(args...); @allocated f
             other = Image(reverse(im; dims = 2), 0.0, 0.0, 1.0; fill = -100)
             res2 = PhotometricResidual(res.patch, other)
             @test res2.patch === res.patch
-            @test collect(computeresidual(res2, W)) ≈ collect(computeresidual(PhotometricResidual(source, points, other, 1), W))
+            @test collect(computeresidual(res2, W)) ≈ collect(computeresidual(PhotometricResidual(PhotometricPatch(source, points), other), W))
             # A patch of pyramid level 2 samples level 2 of a source and a target pyramid
             pyramid = ImagePyramid(source)
-            r2 = collect(computeresidual(PhotometricResidual(PhotometricPatch(pyramid.level[2], points; level = 2), pyramid), W))
-            @test r2 ≈ collect(computeresidual(PhotometricResidual(pyramid.level[2], points, pyramid.level[2], 1), W))
+            r2 = collect(computeresidual(PhotometricResidual(PhotometricPatch(pyramid[2], points), pyramid), W))
+            @test r2 ≈ collect(computeresidual(PhotometricResidual(PhotometricPatch(pyramid[2], points), pyramid[2]), W))
+
+            # and it can be a function of another variable
+            @test varindices(PhotometricResidual(res.patch, other, 3)) == SVector(3)
+            @test_throws ArgumentError PhotometricResidual(res.patch, other, 0)
 
             # Zero residual at the identity on the same image
             @test maximum(abs, computeresidual(res, HomographyWarp())) < 1e-12
@@ -68,15 +72,15 @@ allocations(f::F, args::Vararg{Any, N}) where {F, N} = (f(args...); @allocated f
             @test sum(abs2, r) ≈ 1 # The source patch, against zero
 
             # A robust kernel
-            @test robustkernel(PhotometricResidual(source, points, source, 1; kernel = GemanMcclureKernel(0.5))) === GemanMcclureKernel(0.5)
+            @test robustkernel(PhotometricResidual(PhotometricPatch(source, points; kernel = GemanMcclureKernel(0.5)), source)) === GemanMcclureKernel(0.5)
         end
     end
 
     # The inverse and ESM Jacobians
-    for points in (dense_patches(region, static(6))[11], dense_patches(region))
-        res = PhotometricResidual(source, points, source, 1)
-        resinv = PhotometricResidual(source, points, source, 1; jacobian = InverseJacobian())
-        resesm = PhotometricResidual(source, points, source, 1; jacobian = ESMJacobian())
+    for points in (regionblocks(region, static(6))[11], regionpoints(region))
+        res = PhotometricResidual(PhotometricPatch(source, points), source)
+        resinv = PhotometricResidual(PhotometricPatch(source, points; jacobian = InverseJacobian()), source)
+        resesm = PhotometricResidual(PhotometricPatch(source, points; jacobian = ESMJacobian()), source)
         # Inverse: the Jacobian of the normalized source at the identity, whatever the warp
         Jsrc = ForwardDiff.jacobian(d -> computeresidual(res, update(HomographyWarp(), d)), zeros(8))
         r, J = copy.(computeresjac(static(1), resinv, W))
@@ -99,11 +103,11 @@ allocations(f::F, args::Vararg{Any, N}) where {F, N} = (f(args...); @allocated f
     t = SVector(2.3, -1.7)
     target = Image([f(c - t[1], r - t[2]) for r in 1:120, c in 1:160], 0.0, 0.0, 1.0; fill = -100)
     source = Image([f(c, r) for r in 1:120, c in 1:160], 0.0, 0.0, 1.0; fill = -100)
-    for jacobian in (ForwardJacobian(), InverseJacobian(), ESMJacobian()), points in (dense_patches(region, static(6)), [dense_patches(region)])
-        model = Model(HomographyWarp{Float64}, eltype(map(p -> PhotometricResidual(source, p, target, 1; jacobian), points)))
+    for jacobian in (ForwardJacobian(), InverseJacobian(), ESMJacobian()), points in (regionblocks(region, static(6)), [regionpoints(region)])
+        model = Model(HomographyWarp{Float64}, eltype(map(p -> PhotometricResidual(PhotometricPatch(source, p; jacobian), target), points)))
         addvariable!(model, HomographyWarp())
         for p in points
-            addcost!(model, PhotometricResidual(source, p, target, 1; jacobian))
+            addcost!(model, PhotometricResidual(PhotometricPatch(source, p; jacobian), target))
         end
         optimize!(model, OptimizationOptions(iterator = :dogleg, maxiters = 100); numthreads = 1)
         # The region's corners land within 0.05 pixels of their translation (bilinear sampling of the shifted function
@@ -113,8 +117,8 @@ allocations(f::F, args::Vararg{Any, N}) where {F, N} = (f(args...); @allocated f
     end
 
     # SSD differs only in the normalization: its residual is the difference of the samples, whatever the Jacobian strategy
-    for X in (dense_patches(region, static(6))[11], dense_patches(region)), jacobian in (ForwardJacobian(), InverseJacobian(), ESMJacobian())
-        res = PhotometricResidual(source, X, target, 1; jacobian, cost = SSDCost())
+    for X in (regionblocks(region, static(6))[11], regionpoints(region)), jacobian in (ForwardJacobian(), InverseJacobian(), ESMJacobian())
+        res = PhotometricResidual(PhotometricPatch(source, X; jacobian, metric = SSDMetric()), target)
         points = X isa StaticMatrix ? [X[:, i] for i in axes(X, 2)] : X
         r = [sample(target, transform(W, x)) - sample(source, x) for x in points]
         @test computeresidual(res, W) ≈ r
@@ -128,7 +132,7 @@ allocations(f::F, args::Vararg{Any, N}) where {F, N} = (f(args...); @allocated f
     end
 
     # Another warp type: the variable's type and the Jacobian's width follow it
-    res = PhotometricResidual(source, dense_patches(region, static(4))[5], source, 2; warp = AffineWarp())
+    res = PhotometricResidual(PhotometricPatch(source, regionblocks(region, static(4))[5]; warp = AffineWarp()), source, 2)
     @test VisualGeometryOptimization.costvariables(res, [HomographyWarp(), AffineWarp()]) == (AffineWarp(),)
     A = update(AffineWarp(), [0.5, 0.2, 0.01, 0.02, -0.01, 0.01])
     r, J = computeresjac(static(1), res, A)
@@ -136,7 +140,7 @@ allocations(f::F, args::Vararg{Any, N}) where {F, N} = (f(args...); @allocated f
     @test J ≈ ForwardDiff.jacobian(d -> computeresidual(res, update(A, d)), zeros(6))
 end
 
-# Homographies, functions of variables, for PlanarPatchResidual. For a plane [n; w] in the source camera's frame, and points
+# Homographies, functions of variables, for PhotometricResidual{VT}. For a plane [n; w] in the source camera's frame, and points
 # X of that frame at R * X + t in the target camera's
 calibration(c) = SMatrix{3, 3}(c.fx.val, 0, 0, 0, c.fy.val, 0, c.c[1], c.c[2], 1)
 planemotion(pose, plane) = plane.v[4] * pose.rot.m - pose.trans.v * plane.v[SOneTo(3)]'
@@ -160,10 +164,10 @@ function (h::TangentPlane)(pose, centre)
     return h.K * (pose.rot.m + pose.trans.v * n' / (n' * X)) / h.K
 end
 
-@testset "PlanarPatchResidual" begin
+@testset "PhotometricResidual of other variables" begin
     im = [128 + 60 * sin(c / 7) * cos(r / 5) + 30 * sin((r + c) / 11) for r in 1:120, c in 1:160]
     source = Image(im, 0.0, 0.0, 1.0; fill = -100)
-    patch = PhotometricPatch(source, edgelet_patch(SVector(70.2, 50.6), SVector(0.6, 0.8)); kernel = HuberKernel(0.5))
+    patch = PhotometricPatch(source, edgeletpatch(SVector(70.2, 50.6), SVector(0.6, 0.8)); kernel = HuberKernel(0.5))
     camera1, camera2 = NoDistortionCamera(150.0, 160.0, 80.0, 60.0), NoDistortionCamera(170.0, 165.0, 78.0, 63.0)
     K = calibration(camera1)
     pose = Pose3D(0.02, -0.01, 0.03, 0.02, 0.01, -0.03)
@@ -175,7 +179,7 @@ end
                                                       ("curved surface", TangentPlane(K, ray, 2.0), (pose, Point3D(0.1, -0.2, 3.0))))
         N = length(vars)
         VT = typeof(vars)
-        res = PlanarPatchResidual{VT}(patch, source, homography, N:-1:1)
+        res = PhotometricResidual{VT}(patch, source, homography, N:-1:1)
         @test ndeps(res) === static(N)
         @test nres(res) === static(16)
         @test varindices(res) === SVector(ntuple(i -> N + 1 - i, N))
@@ -203,10 +207,10 @@ end
     end
 
     # A dynamic patch gives the residual and Jacobian of the static patch with the same points
-    points = dense_patches(SVector(60, 40, 67, 47), static(6))[1]
+    points = regionblocks(SVector(60, 40, 67, 47), static(6))[1]
     vars = (camera1, camera2, pose, plane)
     for jacobian in (ForwardJacobian(), InverseJacobian(), ESMJacobian())
-        static_, dynamic_ = (PlanarPatchResidual{typeof(vars)}(PhotometricPatch(source, X; jacobian), source, twocameras, 1:4) for X in (points, [points[:, i] for i in 1:36]))
+        static_, dynamic_ = (PhotometricResidual{typeof(vars)}(PhotometricPatch(source, X; jacobian), source, twocameras, 1:4) for X in (points, [points[:, i] for i in 1:36]))
         @test nres(dynamic_) == 36
         @test computeresidual(dynamic_, vars...) ≈ computeresidual(static_, vars...)
         for flags in (static(15), static(12), static(1))
@@ -221,29 +225,29 @@ end
     H = twocameras(vars...)
     D = VisualGeometryOptimization.homographyjacobian(static(15), twocameras, inv(H), vars, static(8))
     for warp in (TranslationWarp(), ShiftRotateScaleWarp(), AffineWarp()), X in (points, [points[:, i] for i in 1:36])
-        full, reduced = (PlanarPatchResidual{typeof(vars)}(PhotometricPatch(source, X; warp = w), source, twocameras, 1:4) for w in (HomographyWarp(), warp))
+        full, reduced = (PhotometricResidual{typeof(vars)}(PhotometricPatch(source, X; warp = w), source, twocameras, 1:4) for w in (HomographyWarp(), warp))
         n = dynamic(nvars(warp))
-        J8 = copy(computeresjac(static(1), full.photometric, HomographyWarp(H))[2])
+        J8 = copy(computeresjac(static(1), PhotometricResidual(full.patch, source), HomographyWarp(H))[2])
         r, J = computeresjac(static(15), reduced, vars...)
         @test r ≈ computeresidual(full, vars...)
         @test J ≈ J8[:, 1:n] * D[1:n, :]
         X === points && @test allocations(computeresjac, static(15), reduced, vars...) == 0
     end
     # and is exact if the homography is always of that type
-    full, reduced = (PlanarPatchResidual{Tuple{Pose3D{Float64}}}(PhotometricPatch(source, points; warp), source, similarity, SVector(1)) for warp in (HomographyWarp(), ShiftRotateScaleWarp()))
+    full, reduced = (PhotometricResidual{Tuple{Pose3D{Float64}}}(PhotometricPatch(source, points; warp), source, similarity, SVector(1)) for warp in (HomographyWarp(), ShiftRotateScaleWarp()))
     @test computeresjac(static(1), reduced, pose)[2] ≈ computeresjac(static(1), full, pose)[2]
 
     # With the SSD cost: the difference of the samples, at the homography
-    ssd = PlanarPatchResidual{typeof(vars)}(PhotometricPatch(source, points; cost = SSDCost()), source, twocameras, 1:4)
+    ssd = PhotometricResidual{typeof(vars)}(PhotometricPatch(source, points; metric = SSDMetric()), source, twocameras, 1:4)
     @test computeresidual(ssd, vars...) ≈ [sample(source, transform(HomographyWarp(H), points[:, i])) - sample(source, points[:, i]) for i in 1:36]
-    @test computeresjac(static(15), ssd, vars...)[2] ≈ copy(computeresjac(static(1), ssd.photometric, HomographyWarp(H))[2]) * D
+    @test computeresjac(static(15), ssd, vars...)[2] ≈ copy(computeresjac(static(1), PhotometricResidual(ssd.patch, source), HomographyWarp(H))[2]) * D
 
     # The number of indices must be the number of variables
-    @test_throws DimensionMismatch PlanarPatchResidual{Tuple{Pose3D{Float64}, UnitQuaternion{Float64}}}(patch, source, ConstantCamera(K), SVector(1))
+    @test_throws DimensionMismatch PhotometricResidual{Tuple{Pose3D{Float64}, UnitQuaternion{Float64}}}(patch, source, ConstantCamera(K), SVector(1))
 
     # Optimized: the target is the source, so the homography found is the identity's, up to scale
-    residuals = [PlanarPatchResidual{Tuple{Pose3D{Float64}, UnitQuaternion{Float64}}}(PhotometricPatch(source, points), source, ConstantCamera(K), SVector(1, 2))
-                 for points in dense_patches(SVector(30, 20, 127, 99), static(6))]
+    residuals = [PhotometricResidual{Tuple{Pose3D{Float64}, UnitQuaternion{Float64}}}(PhotometricPatch(source, points), source, ConstantCamera(K), SVector(1, 2))
+                 for points in regionblocks(SVector(30, 20, 127, 99), static(6))]
     model = Model(Union{Pose3D{Float64}, UnitQuaternion{Float64}}, Union{eltype(residuals), PlaneDistanceResidual{Float64}})
     addvariable!(model, Pose3D(0.004, -0.003, 0.01, 0.0, 0.0, 0.0))
     addvariable!(model, UnitQuaternion(0, 0, 1, -1))
@@ -258,14 +262,15 @@ end
 @testset "selectlevels!" begin
     im = [128 + 60 * sin(c / 7) * cos(r / 5) + 30 * sin((r + c) / 11) for r in 1:256, c in 1:256]
     pyramid = ImagePyramid(Image(im, 0.0, 0.0, 1.0; fill = 128)) # 4 levels
-    @test length(pyramid.level) == 4
+    @test length(pyramid) == 4
     scaling(s) = SMatrix{3, 3}(s, 0.0, 0.0, 0.0, s, 0.0, 3.0, 4.0, 1.0)
-    points = dense_patches(SVector(60, 40, 67, 47), static(6))[1]
+    points = regionblocks(SVector(60, 40, 67, 47), static(6))[1]
     selected(model) = only(only(values(model.costs))).level
     for X in (points, [points[:, i] for i in 1:36]), l in 1:3
-        patch = PhotometricPatch(pyramid.level[l], X; level = l)
+        patch = PhotometricPatch(pyramid[l], X)
         res = PhotometricResidual(patch, pyramid)
-        @test res.level == l # Until one is selected
+        @test res.level == l # The source's own, until one is selected
+        @test PhotometricResidual(patch, ImagePyramid(pyramid[1]; nlevels = 1)).level == 1 # The closest there is
         model = Model(HomographyWarp{Float64}, typeof(res))
         addvariable!(model, HomographyWarp())
         addcost!(model, res)
@@ -277,7 +282,7 @@ end
             @test selectlevels!(model) === model
             level = clamp(l + offset, 1, 4)
             @test selected(model) == level
-            @test copy(computeresidual(only(only(values(model.costs))), W)) ≈ copy(computeresidual(PhotometricResidual(patch, pyramid.level[level]), W))
+            @test copy(computeresidual(only(only(values(model.costs))), W)) ≈ copy(computeresidual(PhotometricResidual(patch, pyramid[level]), W))
         end
     end
 
@@ -286,14 +291,14 @@ end
     K = calibration(camera)
     vars = (Pose3D(0.0, 0.0, 0.0, 0.0, 0.0, -0.5), UnitQuaternion(0, 0, 1, -1)) # Twice as close to the plane
     for warp in (HomographyWarp(), ShiftRotateScaleWarp())
-        res = PlanarPatchResidual{typeof(vars)}(PhotometricPatch(pyramid.level[1], points; warp), pyramid, ConstantCamera(K), SVector(1, 2))
+        res = PhotometricResidual{typeof(vars)}(PhotometricPatch(pyramid[1], points; warp), pyramid, ConstantCamera(K), SVector(1, 2))
         gauge = PlaneDistanceResidual(camera, SVector(128.0, 128.0), 1.0, 2)
         model = Model(Union{Pose3D{Float64}, UnitQuaternion{Float64}}, Union{typeof(res), typeof(gauge)})
         foreach(v -> addvariable!(model, v), vars)
         addcost!(model, res)
         addcost!(model, gauge)
         selectlevels!(model)
-        @test only(model.costs[typeof(res)]).photometric.level == 2 # Twice the scale
+        @test only(model.costs[typeof(res)]).level == 2 # Twice the scale
         @test only(model.costs[typeof(gauge)]) === gauge
     end
 end

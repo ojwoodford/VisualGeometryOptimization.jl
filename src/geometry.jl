@@ -121,7 +121,7 @@ getind(x::UnitVec3D, ind) = x.v.m[ind,1]
     UnitQuaternion()
 
 A unit quaternion `x i + y j + z k + w`, stored with the scalar part last in `v = [x, y, z, w]`. The constructors from
-numbers normalize their input; with no input it is the identity, `[0, 0, 0, 1]`.
+numbers normalize their input, which must not be zero; with no input it is the identity, `[0, 0, 0, 1]`.
 
 As an optimization variable it has three degrees of freedom: the update by `δ` is `q * exp(δ / 2)` (the Hamilton
 product), so it stays on the unit sphere without the four parameters' redundancy. `δ` is a rotation vector, applied on the
@@ -136,7 +136,11 @@ struct UnitQuaternion{T<:Real}
     # The unit vector as given; the outer constructors normalize
     global unitquaternion(v::SVector{4, T}) where T<:Real = new{T}(v)
 end
-UnitQuaternion(v::StaticVector{4}) = unitquaternion(normalize(SVector{4}(float.(v))))
+function UnitQuaternion(v::StaticVector{4})
+    n = norm(v)
+    0 < n < Inf || throw(ArgumentError("a quaternion must be finite and not zero"))
+    return unitquaternion(SVector{4}(v / n))
+end
 UnitQuaternion(x::Real, y::Real, z::Real, w::Real) = UnitQuaternion(SVector(promote(x, y, z, w)))
 UnitQuaternion() = unitquaternion(SVector(0.0, 0.0, 0.0, 1.0))
 nvars(::UnitQuaternion) = static(3)

@@ -1,23 +1,53 @@
-# ImageScale is a structure that contains the offset and scale of an image
+"""
+    ImageScale(offset::StaticVector{2}, scale)
+    ImageScale(xoff, yoff, scale)
+    ImageScale(halfimsz::StaticVector{2})
+
+The map from image coordinates to the pixel coordinates of an image: `pixel = image * scale + offset`, so `scale` is the
+number of pixels per unit of the image coordinates. Pixel coordinates are `(x, y)`, 1-based, with the centre of pixel
+`im[r, c]` at `(c, r)`. [`image2pixel`](@ref) and [`pixel2image`](@ref) apply it and its inverse. `scale` must be positive.
+The numbers are promoted to one floating point type.
+
+`ImageScale(0, 0, 1)` leaves pixel coordinates as they are. Given half the size of an image, `(width, height) ./ 2`, alone,
+that is the offset and its first element, half the width, is the scale: the image coordinates are centred on the image, and
+run from -1 to 1 across its width.
+"""
 struct ImageScale{T<:Real}
     offset::SVector{2, T}
     scale::T
     invscale::T
-    ImageScale(offset::SVector{2, T}, scale::T) where T = new{T}(offset, scale, 1 / scale)
+    function ImageScale(offset::StaticVector{2}, scale::Real)
+        scale > 0 || throw(ArgumentError("the scale must be positive"))
+        T = float(promote_type(eltype(offset), typeof(scale)))
+        return new{T}(offset, scale, inv(T(scale)))
+    end
 end
-ImageScale(xoff::T, yoff::T, scale::T) where T = ImageScale(SVector(xoff, yoff), scale)
-ImageScale(offset::SVector{2, T}) where T = ImageScale(offset, offset[1])
+ImageScale(xoff::Real, yoff::Real, scale::Real) = ImageScale(SVector(promote(xoff, yoff)), scale)
+ImageScale(halfimsz::StaticVector{2}) = ImageScale(halfimsz, halfimsz[1])
 
 # The scale of an image halved, each of whose pixels is centred on the 2 x 2 it covers: with 1-based pixel centres, the
 # fine pixel coordinate p maps to the coarse one p / 2 + 1 / 4
 halfsize(imscale::ImageScale{T}) where T = ImageScale(imscale.offset .* T(0.5) .+ T(0.25), imscale.scale * T(0.5))
 
-# Pixel to scale-invariant image coordinate conversion
+"""
+    image2pixel(imscale::ImageScale, x)
+
+Convert image coordinates to pixel coordinates: `x .* scale .+ offset`. `x` is a point `(x, y)`, a `2 × N` matrix of
+points, or a vector of points (`SVector`s). [`pixel2image`](@ref) is the inverse.
+"""
 image2pixel(imscale::ImageScale, x) = x .* imscale.scale .+ imscale.offset
+"""
+    pixel2image(imscale::ImageScale, x)
+    x, W = pixel2image(imscale::ImageScale, x, W)
+
+Convert pixel coordinates to image coordinates, the inverse of [`image2pixel`](@ref): `x` is a point `(x, y)`, a `2 × N` matrix
+of points, or a vector of points (`SVector`s). Given also a weight matrix `W`, which multiplies errors in pixels, of a
+point, return the point and the weight matrix for errors in image coordinates.
+"""
 pixel2image(imscale::ImageScale, x) = (x .- imscale.offset) .* imscale.invscale
 # Of each of a vector of points
-image2pixel(imscale::ImageScale, X::AbstractVector{<:StaticVector{2}}) = [image2pixel(imscale, x) for x in X]
-pixel2image(imscale::ImageScale, X::AbstractVector{<:StaticVector{2}}) = [pixel2image(imscale, x) for x in X]
+image2pixel(imscale::ImageScale, X::AbstractVector{<:StaticVector{2}}) = map(x -> image2pixel(imscale, x), X)
+pixel2image(imscale::ImageScale, X::AbstractVector{<:StaticVector{2}}) = map(x -> pixel2image(imscale, x), X)
 pixel2image(imscale::ImageScale, x, W) = ((x .- imscale.offset) .* imscale.invscale, W .* imscale.scale)
 
 # Deprecated (version 2.1 and earlier): the conversions given half the image size, `halfimsz`, as offset and scale
@@ -69,27 +99,36 @@ floatimage(im::AbstractMatrix{<:Colorant}) = floatimage(Gray.(im))
 fillvalue(image::Image) = image.iminterpolator.fillvalue
 
 """
-    sample(image::Image, p::SVector{2})
+    sample(image::Image, p::StaticVector{2})
     sample(image::Image, points)
 
-Sample `image` at the point `p`, or at each of `points` (an `SVector` or a `Vector` of `SVector{2}`s), by bilinear
-interpolation.
+Sample `image` at the point `p`, or at each of `points`, by bilinear interpolation. The points are the columns of a
+`2 × N` static matrix, which gives an `SVector` of samples, or a vector of `SVector{2}`s, which gives a vector of them (static,
+if it is).
 
 Points are `(x, y)`: `x` is the column and `y` the row of the image matrix, so `p` samples `im[y, x]`. Pixel coordinates are
 1-based, with the centre of pixel `im[r, c]` at `(c, r)`; a point is first mapped from image to pixel coordinates by the
-image's `ImageScale` ([`image2pixel`](@ref)). This is the convention of the edgelets ([`extract_edgelets`](@ref)), the
+image's `ImageScale` ([`image2pixel`](@ref)). This is the convention of the edgelets ([`extractedgelets`](@ref)), the
 warps and VisualGeometryDatasets.
 """
 function sample end
 
 # Sample: convert to pixel coordinates, then call the interpolator, which is indexed (row, column)
-sample(iminterpolator::AbstractInterpolation, pixcoords::SVector{2, T}) where T <: Real = iminterpolator(pixcoords[2], pixcoords[1])
-sample(image::Image, imcoords::SVector{2, T}) where T <: Real = sample(image.iminterpolator, image2pixel(image.imscale, imcoords))
-sample(image::Image, imcoords::Vector{SVector{2, T}}) where T <: Real = [sample(image, imcoord) for imcoord in imcoords]
-sample(image::Image, imcoords::SVector{N, SVector{2, T}}) where {N, T <: Real} = SVector(ntuple(i -> sample(image, imcoords[i]), Val(N)))
+function sample(image::Image, p::StaticVector{2, <:Real})
+    x, y = image2pixel(image.imscale, p)
+    return image.iminterpolator(y, x)
+end
+@inline sample(image::Image, points::StaticMatrix{2, N}) where N = SVector(ntuple(i -> sample(image, points[:, i]), Val(N)))
+sample(image::Image, points::AbstractVector{<:StaticVector{2}}) = map(p -> sample(image, p), points)
 
-# Downsample the image by a factor of 2
+"""
+    baseimage(image::Image)
+
+The matrix of pixels of an [`Image`](@ref), as it was converted: a `Matrix` of floats, indexed `[row, column]`. It is the
+image's own, not a copy.
+"""
 baseimage(image::Image) = image.iminterpolator.itp.coefs
+# Downsample the image by a factor of 2
 halfsize(image::Image) = Image(halfsize(baseimage(image)), halfsize(image.imscale); fill = fillvalue(image))
 # By the filter [1 3 3 1] / 8 along each dimension, centred between the two pixels that a halved one covers, as the
 # ImageScale's halfsize takes it. Beyond the border the edge pixels are repeated; an odd size is rounded up.
@@ -116,9 +155,9 @@ halfsizefilter(a, b, c, d) = ((a + d) + 3 * (b + c)) / 8
 """
     ImagePyramid(image::Image; nlevels)
 
-The pyramid of an image, a vector of [`Image`](@ref)s, `level`: `level[1]` is the image, and each other level is the
-[`halfsize`](@ref) of the one before, in the same image coordinates. There are `nlevels` levels; by default, as many as keep
-the smaller side at about 32 pixels or more.
+The pyramid of an image: `pyramid[1]` is the image, and each other level, `pyramid[l]`, is the [`Image`](@ref) of the one
+before at half the size, in the same image coordinates. There are `length(pyramid)` levels, over which it iterates, finest
+first: `nlevels`, or by default as many as keep the smaller side at about 32 pixels or more.
 """
 struct ImagePyramid{TI, TS}
     level::Vector{Image{TI, TS}}
@@ -132,6 +171,14 @@ struct ImagePyramid{TI, TS}
         return new{TI, TS}(level)
     end
 end
+
+Base.length(pyramid::ImagePyramid) = length(pyramid.level)
+Base.eltype(::Type{ImagePyramid{TI, TS}}) where {TI, TS} = Image{TI, TS}
+Base.getindex(pyramid::ImagePyramid, l::Integer) = pyramid.level[l]
+Base.firstindex(::ImagePyramid) = 1
+Base.lastindex(pyramid::ImagePyramid) = length(pyramid)
+Base.keys(pyramid::ImagePyramid) = Base.OneTo(length(pyramid))
+Base.iterate(pyramid::ImagePyramid, state...) = iterate(pyramid.level, state...)
 
 # An image whose coordinates are x' with x = s x' + c: the same pixels, with the scale composed
 rescaled(image::Image, s, c) = Image(image.iminterpolator, ImageScale(image2pixel(image.imscale, c), s * image.imscale.scale))
@@ -148,7 +195,7 @@ end
 function nearestlevel(pyramid::ImagePyramid, spacing::Real, default::Integer)
     0 < spacing < Inf || return Int(default)
     # Clamped before it is rounded, as the logarithm can be infinite
-    return round(Int, clamp(1 + log2(spacing * pyramid.level[1].imscale.scale), 1, length(pyramid.level)))
+    return round(Int, clamp(1 + log2(spacing * pyramid[1].imscale.scale), 1, length(pyramid)))
 end
 nearestlevel(pyramid::RescaledPyramid, spacing::Real, default::Integer) = nearestlevel(pyramid.pyramid, spacing * pyramid.s, default)
 nearestlevel(::Image, ::Real, default::Integer) = Int(default) # One image: there is no choice

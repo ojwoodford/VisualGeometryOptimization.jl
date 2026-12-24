@@ -64,6 +64,7 @@ const inverse = VisualGeometryOptimization.inverse
     @test UnitQuaternion(1, 2, 3, 4).v ≈ SVector(1., 2., 3., 4.) / sqrt(30)
     @test eltype(UnitQuaternion(1f0, 2f0, 3f0, 4f0).v) == Float32
     @test Rotation3DR(UnitQuaternion()).m == I
+    @test_throws ArgumentError UnitQuaternion(0, 0, 0, 0)
     q = UnitQuaternion(0.3, -0.5, 0.2, 0.7)
     @test nvars(q) === static(3)
     @test Rotation3DR(q).m ≈ Rotation3DR(UnitQuaternion(-q.v)).m

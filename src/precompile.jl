@@ -45,9 +45,9 @@ end
 # names: `im`, for one, is Base.im
 @setup_workload begin
     img = precompile_image(0.0)
-    blocks = dense_patches(SVector(12, 12, 37, 37), static(6))
-    edgelets = [edgelet_patch(SVector(x, y), SVector(cos(a), sin(a))) for (x, y, a) in ((18.0, 20.0, 0.3), (30.0, 24.0, 1.4), (24.0, 31.0, 2.6))]
-    region = dense_patches(SVector(12, 12, 37, 37))
+    blocks = regionblocks(SVector(12, 12, 37, 37), static(6))
+    edgelets = [edgeletpatch(SVector(x, y), SVector(cos(a), sin(a))) for (x, y, a) in ((18.0, 20.0, 0.3), (30.0, 24.0, 1.4), (24.0, 31.0, 2.6))]
+    region = regionpoints(SVector(12, 12, 37, 37))
     baldata = precompile_baldataset()
     twoview = precompile_twoviewpair()
     @compile_workload begin
@@ -57,27 +57,27 @@ end
         end
         spyramid = ImagePyramid(Image(img, 0.0, 0.0, 1.0; fill = 128))
         tpyramid = ImagePyramid(Image(precompile_image(0.3), 0.0, 0.0, 1.0; fill = 128))
-        source, target = spyramid.level[1], tpyramid.level[1]
+        source, target = spyramid[1], tpyramid[1]
         sample(source, SVector(20.5, 21.5))
         sample(source, [SVector(20.5, 21.5), SVector(22.0, 23.0)])
-        halfsize(source)
 
         # Features and layouts
-        X, dir, gradmag = extract_edgelets(img; mingradmag = 1, mask = trues(size(img)))
-        compute_order(X, log1p.(gradmag), 5)
-        isempty(dir) || edgelet_patch(X[1], dir[1])
-        dso_patch(SVector(20.3, 21.7))
+        X, dir, gradmag = extractedgelets(img; mingradmag = 1, mask = trues(size(img)))
+        computeorder(X, log1p.(gradmag), 5)
+        isempty(dir) || edgeletpatch(X[1], dir[1])
+        dsopatch(SVector(20.3, 21.7))
 
         # Patch alignment
+        options = OptimizationOptions(; iterator = :dogleg, maxiters = 2, reldcost = 1e-4, dstep = 1e-6, maxstall = 3)
         for W in (TranslationWarp, ShiftRotateScaleWarp, AffineWarp, HomographyWarp)
-            a = PatchAlignment(source, blocks; warp = W(), jacobian = ESMJacobian(), maxiters = 2)
+            a = PatchAlignment(source, blocks; warp = W(), jacobian = ESMJacobian(), options)
             align!(a, tpyramid, W())
-            a = PatchAlignment(source, blocks; warp = W(), maxiters = 2) # ForwardJacobian, the default
+            a = PatchAlignment(source, blocks; warp = W(), options) # ForwardJacobian, the default
             align!(a, tpyramid, W())
-            align!(PatchAlignment(source, edgelets; warp = W(), jacobian = ESMJacobian(), maxiters = 2), tpyramid, W())
+            align!(PatchAlignment(source, edgelets; warp = W(), jacobian = ESMJacobian(), options), tpyramid, W())
         end
-        align(source, tpyramid, region, HomographyWarp(); jacobian = ESMJacobian(), maxiters = 2)
-        align(source, target, blocks, HomographyWarp(); maxiters = 2)
+        align(source, tpyramid, region, HomographyWarp(); jacobian = ESMJacobian(), options)
+        align(source, target, blocks, HomographyWarp(); options)
 
         # Bundle adjustment and essential matrix refinement, which print their progress and display their result: both
         # silenced (display goes to the display stack, not to stdout)
