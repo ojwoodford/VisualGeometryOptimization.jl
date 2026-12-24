@@ -302,3 +302,26 @@ end
         @test only(model.costs[typeof(gauge)]) === gauge
     end
 end
+
+# The Jacobian declared constant (NLLSModel's `hasconstantjacobian`): the inverse one, of a warp variable
+@testset "constant Jacobian" begin
+    im = [128 + 60 * sin(c / 7) * cos(r / 5) + 30 * sin((r + c) / 11) for r in 1:120, c in 1:160]
+    source, target = Image(im, 0.0, 0.0, 1.0; fill = -100), Image(reverse(im; dims = 2), 0.0, 0.0, 1.0; fill = -100)
+    region = SVector(40, 30, 89, 79)
+    W = update(HomographyWarp(), [1.3, -0.8, 0.02, 0.01, -0.015, 0.01, 1e-4, -2e-4])
+    for points in (regionblocks(region, static(6))[11], regionpoints(region)), metric in (NCCMetric(), SSDMetric()), jacobian in (InverseJacobian(), ForwardJacobian(), ESMJacobian())
+        res = PhotometricResidual(PhotometricPatch(source, points; jacobian, metric), target)
+        constant = jacobian isa InverseJacobian
+        @test NLLSModel.hasconstantjacobian(typeof(res)) == constant
+        @test NLLSModel.hasconstanthessian(res) === static(constant)
+        # What is declared: the same matrix at two warps
+        J1, J2 = (copy(computeresjac(static(1), res, w)[2]) for w in (HomographyWarp(), W))
+        @test (J1 == J2) == constant
+    end
+    # Not with a robust kernel, nor for a homography of other variables
+    patch(kernel) = PhotometricPatch(source, edgeletpatch(SVector(70.2, 50.6), SVector(0.6, 0.8)); jacobian = InverseJacobian(), kernel)
+    @test NLLSModel.hasconstanthessian(PhotometricResidual(patch(HuberKernel(0.5)), target)) === static(false)
+    @test NLLSModel.hasconstanthessian(PhotometricResidual(patch(Scaled(NoRobust(), 2.0)), target)) === true
+    identityhomography(w) = w.mat
+    @test !NLLSModel.hasconstantjacobian(typeof(PhotometricResidual{Tuple{HomographyWarp{Float64}}}(patch(NoRobust()), target, identityhomography, SVector(1))))
+end
