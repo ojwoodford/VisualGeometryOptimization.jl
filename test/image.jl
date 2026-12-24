@@ -20,6 +20,11 @@ using VisualGeometryOptimization, Test, TestImages, StaticArrays, ForwardDiff, I
     @test (@test_deprecated pixel2image(halfimsz, x)) ≈ pixel2image(ImageScale(halfimsz), x)
     yd, Wd = @test_deprecated pixel2image(halfimsz, x, @SMatrix [1. 0.; 0. 1.])
     @test yd ≈ pixel2image(ImageScale(halfimsz), x) && Wd == 640.0 * I
+    # Any type of half image size is accepted, as in version 2.1, such as a tuple
+    @test (@test_deprecated image2pixel((640.0, 480.0), y)) == y .* 640.0 .+ halfimsz
+    @test (@test_deprecated pixel2image((640.0, 480.0), x)) == (x .- halfimsz) ./ 640.0
+    yd, Wd = @test_deprecated pixel2image((640.0, 480.0), x, @SMatrix [1. 0.; 0. 1.])
+    @test yd == (x .- halfimsz) ./ 640.0 && Wd == 640.0 * I
 
     # Test image pyramid generation
     impyr = ImagePyramid(Image(testimage("cameraman.tif"), 0.0, 0.0, 1.0))
