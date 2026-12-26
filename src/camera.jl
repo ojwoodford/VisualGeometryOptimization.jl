@@ -1,6 +1,3 @@
-image2pixel(halfimsz, x) = x .* halfimsz[1] .+ halfimsz
-pixel2image(halfimsz, x) = (x .- halfimsz) ./ halfimsz[1]
-pixel2image(halfimsz, x, W) = ((x .- halfimsz) ./ halfimsz[1], W .* halfimsz[1])
 ideal2image(camera, x) = x .* focallength(camera) .+ cameracenter(camera)
 image2ideal(camera, x) = (x .- cameracenter(camera)) ./ focallength(camera)
 image2ideal(camera, x, W) = (x .- cameracenter(camera)) ./ focallength(camera), W .* focallength(camera)' 

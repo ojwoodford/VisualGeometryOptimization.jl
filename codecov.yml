@@ -1,0 +1,4 @@
+# The precompile workload (src/precompile.jl) runs only when the package is precompiled, so whether its lines count as
+# covered depends on whether CI reprecompiled with coverage on. Ignore it, so coverage measures the tests alone.
+ignore:
+  - "src/precompile.jl"
