@@ -52,6 +52,10 @@ struct ForwardJacobian <: AbstractJacobianStrategy end
 A Jacobian strategy of a [`PhotometricPatch`](@ref): the Jacobian of the normalized source patch at the identity warp,
 computed once, when the patch is built (inverse composition). At the solution it equals the forward one. See
 [`ForwardJacobian`](@ref).
+
+It is the same matrix at every warp, so when a model's only unfixed variable is the warp, every residual has this strategy
+and none has a robust kernel (as [`align!`](@ref)'s then do), the Hessian is formed once per solve, and only the gradient
+at each iteration.
 """
 struct InverseJacobian <: AbstractJacobianStrategy end
 
@@ -304,6 +308,9 @@ robustkernel(res::PhotometricResidual) = res.patch.kernel
 Base.eltype(::PhotometricResidual) = Float64
 computeresidual(res::PhotometricResidual, vars::Vararg{Any, N}) where N = patchresidual(res.patch, targetimage(res), residualwarp(res, vars...))
 
+# The inverse Jacobian of a warp variable is the patch's own, whatever the warp. (That of a homography of other variables is
+# not constant: the chain rule's factor varies with them.)
+hasconstantjacobian(::Type{<:PhotometricResidual{VT, M, Nothing, I, <:PhotometricPatch{InverseJacobian}}}) where {VT, M, I} = true
 computeresjac(::StaticInt, res::WarpResidual, warp) = patchresjac(res.patch, targetimage(res), warp)
 function computeresjac(flags::StaticInt, res::PhotometricResidual, vars::Vararg{Any, N}) where N
     H = res.homography(vars...)

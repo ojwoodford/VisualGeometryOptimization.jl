@@ -59,6 +59,18 @@ using VisualGeometryOptimization, OptimizationVariableInterface, StaticArrays, S
             @test result.bestcost == fresh.bestcost
         end
     end
+    # With the inverse Jacobian the Hessian is formed once per solve: afresh in each, whatever the alignment was run on before
+    for patches in (regionblocks(region, static(6)), regionpoints(region)), metric in (NCCMetric(), SSDMetric())
+        alignment = PatchAlignment(source, patches; jacobian = InverseJacobian(), metric)
+        @test alignment.workspace.setup.obj.constanthessian === static(true)
+        for tgt in (target, source, target)
+            warp, result = align!(alignment, ImagePyramid(tgt), start)
+            warpfresh, fresh = align!(PatchAlignment(source, patches; jacobian = InverseJacobian(), metric), ImagePyramid(tgt), start)
+            @test warp == warpfresh
+            @test result.bestcost == fresh.bestcost && result.niterations == fresh.niterations
+        end
+    end
+    @test PatchAlignment(source, regionpoints(region)).workspace.setup.obj.constanthessian === static(false)
     # A target of another image type than the source's
     alignment = PatchAlignment(source, regionblocks(region, static(6)))
     @test_throws ArgumentError align!(alignment, ImagePyramid(Image(rand(Float32, 120, 160), 0.0, 0.0, 1.0)), start)
